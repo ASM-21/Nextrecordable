@@ -1,0 +1,42 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Privacy policy | nextrecordable</title>
+<style>body{font:16px/1.55 system-ui,sans-serif;margin:0;color:#1a1a1a} main{max-width:72ch;margin:40px auto;padding:0 20px}
+h1{font-size:1.8rem} h2{font-size:1.15rem;margin-top:1.8em} .draft{background:#fff4d6;border:1px solid #e0b84a;padding:10px 14px;border-radius:8px}
+.open{background:#eef3ff;padding:0 4px} footer{margin-top:3em;font-size:.85rem;color:#555}</style></head><body><main>
+<p class="draft"><strong>Draft, pending legal review.</strong> This page has not been reviewed by a lawyer and is not in effect. Bracketed items are open decisions.</p>
+<h1>Privacy policy</h1>
+<p>Last updated: <span class="open">[date of legal sign-off]</span></p>
+<p>This policy says what personal information nextrecordable keeps, why, and for how long.</p>
+
+<h2>What we keep</h2>
+<ul>
+<li><strong>Account details:</strong> the email address used at checkout, your plan, the Stripe customer and subscription ids for your purchase, whether the account is active, and when it was created.</li>
+<li><strong>Your API key:</strong> only a one-way hash and the first few characters, so we can recognize the key without storing it. The full key is emailed to you once.</li>
+<li><strong>Usage:</strong> the number of lookups each account makes each month, to enforce quotas.</li>
+<li><strong>Key recovery:</strong> a hashed, single-use token that expires after one hour.</li>
+<li><strong>Payment:</strong> card details are handled by Stripe and never reach us. See Stripe's privacy policy.</li>
+</ul>
+
+<h2>What we don't keep</h2>
+<ul>
+<li>Establishment lists you upload for batch scoring are processed in memory and returned to you; they are not stored. <span class="open">[Confirm with the deployed configuration, including server and proxy logs.]</span></li>
+<li>No information about individual workers: the service uses only establishment-level summary filings, never OSHA case-level injury records.</li>
+<li>No advertising or third-party tracking cookies.</li>
+</ul>
+
+<h2>Lookups without an account</h2>
+<p>Anonymous lookups are limited per client per day. To enforce that limit the server counts lookups by IP address and day, in memory only; counts from earlier days are dropped and nothing is written to disk. <span class="open">[Confirm what the web server and TLS proxy log, such as IP addresses, and how long logs are kept.]</span></p>
+
+<h2>Who we share it with</h2>
+<p>Stripe (payments) and our email provider (to send keys and recovery links). We do not sell personal information.</p>
+
+<h2>How long we keep it</h2>
+<p>Account and usage records are kept while the account exists and for <span class="open">[retention period]</span> after it closes, for billing and tax records. You can ask us to delete your account at any time.</p>
+
+<h2>Employer data in reports</h2>
+<p>Reports name employers and use what those employers filed with OSHA, which OSHA publishes. This is information about establishments, not about individuals.</p>
+
+<h2>Contact</h2>
+<p>To ask what we hold about you, or to have it deleted: <a href="mailto:{contact}">{contact}</a>.</p>
+<footer><a href="/terms">Terms</a> · <a href="/privacy">Privacy</a> · <a href="/refunds">Refunds and cancellation</a> · <a href="/pricing">Pricing</a></footer>
+</main></body></html>
