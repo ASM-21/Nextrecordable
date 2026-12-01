@@ -40,7 +40,8 @@ Then:
 1. With 2016 to 2024 loaded the test year moves to 2023 (predicting 2024), so the headline numbers change. `pytest tests/test_docs.py` fails until FINDINGS.md and the README's results quote the new `reports/*.json` values; edit the numbers it names, and add a line on anything `official_vs_copy.json` shows.
 2. Update the README status line and the FINDINGS.md opening paragraph, which still say the files are copies.
 3. Optional: `nextrecordable synthetic-baseline` refreshes the comparison run in METRICS.md (about a minute).
-4. Commit `reports/` and the edited docs. Never commit `data/` (it is gitignored).
+4. `nextrecordable validate`, then `nextrecordable broker-docs`, so the broker one-pager, validation evidence and sample report carry the new numbers (`pytest tests/test_broker.py` fails until they do).
+5. Commit `reports/` (including `validation.json`), `docs/broker/` and the edited docs. Never commit `data/` (it is gitignored).
 
 ## The same steps by hand
 

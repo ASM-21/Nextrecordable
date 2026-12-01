@@ -8,6 +8,9 @@
     nextrecordable build
     nextrecordable sanity
     nextrecordable train
+    nextrecordable validate             buyer evidence: gains table, calibration by segment, rate level
+    nextrecordable broker-docs          docs/broker/: one-pager, validation evidence, sample report
+    nextrecordable demo-pack --state PA --zip3 180   real-site PDFs for a meeting (gitignored)
     nextrecordable serve
     nextrecordable explore | query "SQL"
 
@@ -226,6 +229,70 @@ def falsify(
                   retrain_years=not skip_retrain)
     console.print(f"[green]{config.REPORTS_DIR / 'falsification.json'}[/green]: "
                   f"{len(rep['size_bands']['bands'])} size bands, {len(rep['other_years'])} extra test years")
+
+
+@app.command()
+def validate():
+    """Gains table, calibration by size and sector, rate level check -> reports/validation.json."""
+    from .models.baseline import load_model
+    from .validation import run
+
+    with _con(read_only=True) as con:
+        rep = run(con, load_model(config.MODEL_DIR), out_path=config.REPORTS_DIR / "validation.json")
+    top = rep["holdout"]["gains_by_expected_cases"][0]
+    console.print(f"[green]{config.REPORTS_DIR / 'validation.json'}[/green]: top tenth by expected cases holds "
+                  f"{100 * (top['share_of_cases'] or 0):.1f}% of next year's cases")
+
+
+@app.command("broker-docs")
+def broker_docs_cmd(
+    out: Annotated[Path, typer.Option(help="Output folder")] = Path("docs/broker"),
+):
+    """Rewrite the broker one-pager, validation evidence and sample report from reports/*.json."""
+    from .broker_docs import write_all
+
+    for path in write_all(config.REPORTS_DIR, out):
+        console.print(f"[green]{path}[/green]")
+
+
+@app.command("demo-pack")
+def demo_pack(
+    state: Annotated[str | None, typer.Option(help="Two-letter state of the territory")] = None,
+    zip3: Annotated[list[str] | None, typer.Option("--zip3", help="ZIP prefix of the territory (repeat)")] = None,
+    naics2: Annotated[list[str], typer.Option("--naics2", help="NAICS sector (repeat)")] = ["31", "32", "33"],  # noqa: B006
+    key: Annotated[list[str] | None, typer.Option("--key", help="Specific establishment keys instead (repeat)")] = None,
+    employees_min: Annotated[int, typer.Option(help="Smallest site")] = 50,
+    employees_max: Annotated[int, typer.Option(help="Largest site")] = 500,
+    out: Annotated[Path | None, typer.Option(help="Folder (default reports/examples/demo-<date>)")] = None,
+):
+    """Risk and SST PDFs for real establishments, one per risk band, for a meeting (gitignored, not for sending)."""
+    from datetime import date
+
+    from . import sst
+    from .demo import pick_sites, write_pack
+    from .models.baseline import load_model
+    from .report import ensure_scores
+
+    if not key and not (state and zip3):
+        raise typer.BadParameter("Give --state and at least one --zip3, or --key.")
+    result = load_model(config.MODEL_DIR)
+    out = out or config.REPORTS_DIR / "examples" / f"demo-{date.today().isoformat()}"
+    with _con() as con:
+        ensure_scores(con, result)
+        if not con.execute("SELECT COUNT(*) FROM information_schema.tables WHERE table_name = 'sst_position'"
+                           ).fetchone()[0]:
+            sst.build_sst_table(con, panel_table=result.panel_table)
+        if key:
+            keys = list(key)
+        else:
+            sites = pick_sites(con, state=state, zip3=zip3, naics2=naics2, employees_min=employees_min,
+                               employees_max=employees_max, panel_table=result.panel_table)
+            if not sites:
+                console.print("[yellow]No establishment in that territory meets the filters; widen them.[/yellow]")
+                raise typer.Exit(1)
+            keys = [s["estab_key"] for s in sites]
+        index = write_pack(con, result, keys, out)
+    console.print(f"[green]{index}[/green] ({len(keys)} establishments). Internal: names real establishments.")
 
 
 @app.command("region-summary")

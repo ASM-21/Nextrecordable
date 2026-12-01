@@ -1,0 +1,95 @@
+{
+  "sample_notice": "SAMPLE: a fictional establishment with made-up figures, to show the report layout. Model results under 'How good is this estimate' are from the current run.",
+  "estab_key": "00000000000000000000000000000000",
+  "establishment_name": "Example Structural Steel Co. (fictional)",
+  "street_address": "100 Sample Way",
+  "city": "Sampleton",
+  "state": "PA",
+  "zip5": "00000",
+  "naics_code": "332312",
+  "latest_year": 2023,
+  "employees": 94,
+  "current_year_metrics": {
+    "hours_worked": 192100,
+    "n_recordable": 9,
+    "n_dart": 6,
+    "tcr": 9.37,
+    "dart_rate": 6.25,
+    "naics4_tcr_median": 3.9,
+    "naics4_pooled_tcr": 4.6,
+    "tcr_vs_naics4_median": 2.4,
+    "naics4_n_estabs": 2947
+  },
+  "forecast_year": 2024,
+  "p_any_next": 0.97,
+  "expected_tcr_next": 7.12,
+  "expected_cases_next": 6.8,
+  "experience_rated_tcr_next": 7.12,
+  "peer_pctile": 0.86,
+  "peer_group": "NAICS 3323",
+  "peer_count": 2947,
+  "overall_pctile": 0.81,
+  "risk_band": "much higher than peers",
+  "risk_drivers": [],
+  "rate_served": "credibility",
+  "drivers_note": "The boosted rate model did not beat the experience-rated estimate on the holdout year, so the estimate shown is the experience-rated one and has no model drivers.",
+  "enforcement": {
+    "enf_inspections_2y": 1,
+    "enf_citations_2y": 3,
+    "enf_initial_penalty_2y": 16131
+  },
+  "confidence": "high",
+  "confidence_note": "5 years of filings",
+  "history": [
+    {
+      "year": 2019,
+      "employees": 82,
+      "hours_worked": 168400,
+      "n_recordable": 7,
+      "n_dart": 4,
+      "tcr": 8.31,
+      "dart_rate": 4.75,
+      "naics4_tcr_median": 4.1
+    },
+    {
+      "year": 2020,
+      "employees": 78,
+      "hours_worked": 151200,
+      "n_recordable": 5,
+      "n_dart": 3,
+      "tcr": 6.61,
+      "dart_rate": 3.97,
+      "naics4_tcr_median": 3.8
+    },
+    {
+      "year": 2021,
+      "employees": 86,
+      "hours_worked": 175900,
+      "n_recordable": 8,
+      "n_dart": 5,
+      "tcr": 9.1,
+      "dart_rate": 5.69,
+      "naics4_tcr_median": 4.0
+    },
+    {
+      "year": 2022,
+      "employees": 91,
+      "hours_worked": 186300,
+      "n_recordable": 7,
+      "n_dart": 4,
+      "tcr": 7.51,
+      "dart_rate": 4.29,
+      "naics4_tcr_median": 4.0
+    },
+    {
+      "year": 2023,
+      "employees": 94,
+      "hours_worked": 192100,
+      "n_recordable": 9,
+      "n_dart": 6,
+      "tcr": 9.37,
+      "dart_rate": 6.25,
+      "naics4_tcr_median": 3.9
+    }
+  ]
+}
