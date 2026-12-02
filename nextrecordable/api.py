@@ -12,6 +12,7 @@ Endpoints
 
 Accounts (when the app is built with an AccountStore, as in production):
   GET  /pricing           tiers from data/tiers.json, Stripe Payment Links from env
+  GET  /terms, /privacy, /refunds  draft legal pages (static/legal), pending legal review
   GET  /account           tier and this month's usage for the X-API-Key
   POST /account/recover   email a one-hour link that replaces a lost key
   POST /stripe/webhook    creates accounts and emails keys (billing.py)
@@ -423,6 +424,18 @@ def create_app(
     def pricing() -> HTMLResponse:
         return HTMLResponse(render_pricing(env))
 
+    @app.get("/terms", response_class=HTMLResponse, include_in_schema=False)
+    def terms() -> HTMLResponse:
+        return HTMLResponse(render_legal("terms", env))
+
+    @app.get("/privacy", response_class=HTMLResponse, include_in_schema=False)
+    def privacy() -> HTMLResponse:
+        return HTMLResponse(render_legal("privacy", env))
+
+    @app.get("/refunds", response_class=HTMLResponse, include_in_schema=False)
+    def refunds() -> HTMLResponse:
+        return HTMLResponse(render_legal("refunds", env))
+
     @app.get("/account")
     def account(x_api_key: str | None = Header(None)) -> dict[str, Any]:
         if accounts is None:
@@ -532,7 +545,22 @@ OSHA's public injury logs and DOL enforcement records.</p>
 <div class="grid">{''.join(cards)}</div>
 <p class="fine">{esc(sst.STATEMENT)} Independent analysis of public data; not affiliated with, endorsed by, or
 produced on behalf of OSHA or the U.S. Department of Labor. Not legal advice.</p>
+<p class="fine"><a href="/terms">Terms</a> | <a href="/privacy">Privacy</a> |
+<a href="/refunds">Refunds and cancellation</a></p>
 </main></body></html>"""
+
+
+LEGAL_PAGES = ("terms", "privacy", "refunds")
+
+
+def render_legal(name: str, env: dict[str, str]) -> str:
+    """A draft legal page from static/legal, with the contact address from env filled in."""
+    if name not in LEGAL_PAGES:
+        raise ValueError(name)
+    page = (Path(__file__).parent / "static" / "legal" / f"{name}.html").read_text()
+    contact = env.get("NEXTRECORDABLE_CONTACT_EMAIL") or "[contact email]"
+    contact = contact.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
+    return page.replace("{contact}", contact)
 
 
 def build_app_from_env() -> FastAPI:

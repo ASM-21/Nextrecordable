@@ -95,6 +95,9 @@ Use it in the X-API-Key header:
 What the reports are and are not: they describe an establishment's position
 in OSHA's public injury data and against published OSHA criteria. They never
 predict whether OSHA will inspect.
+
+Terms: {base_url}/terms
+Refunds and cancellation: {base_url}/refunds
 """
     return subject, body
 
