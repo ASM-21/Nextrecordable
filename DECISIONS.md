@@ -54,3 +54,11 @@ Judgment calls made while taking nextrecordable to real data (November 2026), ne
 27. **Link precision was labeled by Claude**, not a second person: 80 of 80 sampled fuzzy links were the same establishment. A human spot-check of the closest calls in `reports/link_audit.json` would make it stronger.
 28. **Key recovery by emailed link**, never by showing a key in the browser. The request answers the same way for unknown addresses, is capped at five a day per client, and the link is single use and expires in an hour. Usage stays with the account.
 29. **Container check in CI.** No Docker daemon was available while writing the Dockerfile, so CI builds the image and starts it on a synthetic database on every push.
+
+## Broker demo (December 2026)
+
+30. **Broker documents are generated, not written.** `docs/broker/*.md` and the one-pager PDF are rendered from `reports/*.json` by `broker_docs.py`, and a test fails if the committed files differ from what the committed results produce. A sales page is where numbers drift first.
+31. **The pitch leads with ranking a book by expected cases** (served rate times hours), not with the chance of any case. The chance of any case mostly tracks headcount; expected cases is what a loss-control or renewal decision uses, and its baseline (largest sites first) is printed beside it.
+32. **The served rate's level is reported, not hidden.** On the holdout year expected cases ran above realized cases. The one-pager says to use the rate to rank and compare, not as a loss pick, and `validate` measures whether one scale factor fitted on the validation year would fix the level on the holdout year. Serving that factor is a separate decision, made only if it helps on the holdout year.
+33. **The committed sample report is a fictional site** (`docs/broker/sample-report.json`, ZIP 00000, "(fictional)" in the name, a banner on every page). Real-site examples come from `demo-pack`, which writes only to the gitignored `reports/examples/`, under item 16. Sites in a demo pack are picked one per risk band by a hash of the key, so the pack is not cherry-picked.
+34. **Pricing and packaging notes stay out of this public repository.** The tiers in `tiers.json` are the public price list; anything about discounts, channel deals or target accounts lives elsewhere.

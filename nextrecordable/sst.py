@@ -598,7 +598,8 @@ def render_pdf(report: dict[str, Any], *, compress: bool = True) -> bytes:
                 line = (f"Most recent comprehensive inspection on record opened {insp['last_comprehensive_open_date']} "
                         f"({dc['months_since_last_comprehensive']} months before this report). {dc['note']}")
             else:
-                line = (f"No comprehensive inspection on record ({insp['n_inspections_on_record']} inspections of "
+                n_insp = insp["n_inspections_on_record"]
+                line = (f"No comprehensive inspection on record ({n_insp} inspection{'' if n_insp == 1 else 's'} of "
                         f"any scope). {dc['note']}")
             story.append(Paragraph(esc(line), body))
             story.append(Paragraph(f"Directive text: \"{esc(dc['rule'])}\" Also deleted: "

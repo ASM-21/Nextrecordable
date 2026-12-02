@@ -263,6 +263,9 @@ def render_pdf(report: dict[str, Any], *, compress: bool = True) -> bytes:
     def num(v: Any, d: int = 1) -> str:
         return "n/a" if v is None else f"{v:,.{d}f}"
 
+    def plural(v: Any, word: str) -> str:
+        return f"{num(v, 0)} {word}" + ("" if v == 1 else "s")
+
     ss = getSampleStyleSheet()
     body = ParagraphStyle("b", parent=ss["BodyText"], fontSize=9.5, leading=13)
     small = ParagraphStyle("s", parent=body, fontSize=7.8, leading=9.6, spaceAfter=1,
@@ -274,7 +277,11 @@ def render_pdf(report: dict[str, Any], *, compress: bool = True) -> bytes:
                           borderColor=colors.HexColor("#8a1f11"), borderWidth=0.8, borderPadding=6,
                           spaceBefore=6, spaceAfter=10)
     notice = report.get("data_notice")
+    sample = report.get("sample_notice")  # docs/broker/sample-report.json: a fictional site, layout only
     story: list[Any] = [Paragraph("Injury risk report", h1)]
+    if sample:
+        story.append(Paragraph(esc(sample), ParagraphStyle(
+            "sample", parent=warn, textColor=colors.HexColor("#1d3d8f"), borderColor=colors.HexColor("#1d3d8f"))))
     if notice:
         story.append(Paragraph(esc(notice), warn))
     if report.get("error"):
@@ -298,8 +305,9 @@ def render_pdf(report: dict[str, Any], *, compress: bool = True) -> bytes:
         if enf is None:
             enf_txt = "enforcement data not loaded"
         elif (enf.get("enf_inspections_2y") or 0) > 0:
-            enf_txt = (f"{num(enf.get('enf_inspections_2y'), 0)} inspections, {num(enf.get('enf_citations_2y'), 0)} "
-                       f"citations, ${num(enf.get('enf_initial_penalty_2y'), 0)} initial penalties")
+            enf_txt = (f"{plural(enf.get('enf_inspections_2y'), 'inspection')}, "
+                       f"{plural(enf.get('enf_citations_2y'), 'citation')}, "
+                       f"${num(enf.get('enf_initial_penalty_2y'), 0)} initial penalties")
         else:
             enf_txt = "none on record"
         facts = [
@@ -354,7 +362,10 @@ def render_pdf(report: dict[str, Any], *, compress: bool = True) -> bytes:
         canvas.saveState()
         canvas.setFont("Helvetica", 7)
         canvas.drawString(0.75 * inch, 0.5 * inch, "nextrecordable injury risk report: public data, reported cases only.")
-        if notice:
+        if sample:
+            canvas.setFillColor(colors.HexColor("#1d3d8f"))
+            canvas.drawString(0.75 * inch, 0.36 * inch, "SAMPLE: fictional establishment and figures, to show the layout.")
+        elif notice:
             canvas.setFillColor(colors.HexColor("#8a1f11"))
             canvas.drawString(0.75 * inch, 0.36 * inch, notice[:150])
         canvas.restoreState()

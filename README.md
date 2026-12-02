@@ -57,6 +57,16 @@ Holdout year 2022 (predicting 2023), trained through 2020. Full tables in `repor
 | boosted rate model, deviance skill vs experience rating | -7.1% (so it is not served) | |
 
 What survived: the binary model's edge holds inside every size band, for establishments never seen in training, and on a second test year. What did not: the boosted rate model, which loses to plain experience rating. Matching links 7.6% of DOL inspections opened 2019 to 2023 to an ITA filer; most inspections are of sites that never file.
+## For brokers
+
+`docs/broker/` holds what a broker meeting needs, generated from the results files so the numbers cannot drift:
+
+- `ONE-PAGER.md` and `one-pager.pdf`: what a score is, where a broker uses it, how well it works, and its limits.
+- `VALIDATION.md`: the evidence a buyer's analyst asks for (ranking a book, calibration, rate level, the checks that tried to break it).
+- `sample-report.pdf`: the injury risk report on a fictional establishment, to show the layout.
+
+`nextrecordable validate` adds a full gains table, calibration by size band and sector, and a rate-level check to `reports/validation.json`; `nextrecordable broker-docs` rewrites `docs/broker/` from the results. `nextrecordable demo-pack --state PA --zip3 180` writes risk and SST PDFs for real establishments in a territory, one per risk band, to `reports/examples/` (gitignored: they name real establishments, so they are for showing in a meeting, not for sending).
+
 ## Method
 
 | piece | how |
