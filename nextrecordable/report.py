@@ -64,8 +64,16 @@ def score_keys(
     panel_table: str = "ita_panel",
     scores_table: str = "estab_scores",
 ) -> pd.DataFrame:
-    """Score fields + display fields for many establishments in three queries."""
+    """Score fields + display fields for many establishments in three queries.
+
+    `prior_tcr` is the previous calendar year's case rate (NULL when that year was not filed);
+    the enforcement columns are NULL when DOL data is not loaded.
+    """
     frame = pd.DataFrame({"estab_key": pd.Series(list(dict.fromkeys(keys)), dtype="object")})
+    cols = {r[0] for r in con.execute(
+        "SELECT column_name FROM information_schema.columns WHERE table_name = ?", [panel_table]).fetchall()}
+    enf = ", ".join(f"p.{c}" if c in cols else f"CAST(NULL AS DOUBLE) AS {c}"
+                    for c in ("enf_inspections_2y", "enf_citations_2y", "enf_initial_penalty_2y"))
     con.register("_score_keys_df", frame)
     try:
         out = con.execute(
@@ -81,8 +89,8 @@ def score_keys(
             )
             SELECT p.estab_key, p.establishment_name, p.street_address, p.city, p.state, p.zip5,
                    p.naics_code, p.year AS latest_year, p.employees, p.n_recordable,
-                   p.tcr AS current_tcr, p.dart_rate AS current_dart_rate,
-                   p.naics4_tcr_median, y.n_years,
+                   p.tcr AS current_tcr, p.tcr_lag1 AS prior_tcr, p.dart_rate AS current_dart_rate,
+                   p.naics4_tcr_median, y.n_years, {enf},
                    s.p_any_next, s.expected_tcr_next, s.expected_cases_next, s.experience_rated_tcr_next,
                    s.peer_pctile, s.peer_group, s.peer_count, s.overall_pctile, s.risk_band
             FROM latest p

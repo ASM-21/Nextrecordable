@@ -4,7 +4,9 @@ Endpoints
   GET  /              lookup page (static HTML, no build step)
   GET  /health        liveness + model summary
   POST /score         one establishment by name + state + ZIP (+ street)
-  POST /score-batch   CSV upload (a broker's book), ranked by expected case rate
+  POST /score-batch   CSV upload (a broker's book), ranked by expected case rate, with a
+                      book summary; ?format=csv returns the ranked spreadsheet
+  POST /book-report-pdf  the book summary as a PDF (concentration, visit list, rising, inspected)
   POST /score-pdf         the /score report as a PDF (broker leave-behind)
   POST /sst-exposure      position against OSHA's Site-Specific Targeting criteria (JSON)
   POST /sst-exposure-pdf  the same report as a PDF
@@ -53,13 +55,13 @@ from fastapi import FastAPI, File, Header, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, Response
 from pydantic import BaseModel, Field
 
-from . import billing, provenance, sst
+from . import billing, book, provenance, sst
 from .accounts import Account, AccountStore, QuotaExceeded, load_tiers
 from .mailer import Mailer, key_email, mailer_from_env, recovery_email
 from .match import build_directory, match_rows, suggestions
 from .models.baseline import TrainResult, load_model
 from .normalize import state_code, zip5
-from .report import _clean, _table_exists, ensure_scores, risk_report, score_keys
+from .report import STANDARD_CAVEATS, _clean, _table_exists, ensure_scores, risk_report, score_keys
 from .report import render_pdf as render_risk_pdf
 
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024
@@ -314,20 +316,26 @@ def create_app(
         finally:
             cur.close()
 
-    @app.post("/score-batch")
-    def score_batch(request: Request, file: UploadFile = File(...),
-                    x_api_key: str | None = Header(None)) -> dict[str, Any]:
-        # Sync on purpose: FastAPI runs it in a worker thread, so a large book
-        # doesn't block the event loop while DuckDB works.
+    def read_csv_upload(file: UploadFile) -> bytes:
         if not file.filename or not file.filename.lower().endswith(".csv"):
             raise HTTPException(status_code=400, detail="File must be a .csv")
         data = file.file.read(MAX_UPLOAD_BYTES + 1)
         if len(data) > MAX_UPLOAD_BYTES:
             raise HTTPException(status_code=413, detail=f"File too large: the limit is {MAX_UPLOAD_BYTES // 1_048_576} MB.")
-        rows = parse_upload(data)
-        if not rows:
-            raise HTTPException(status_code=400, detail="CSV has no data rows.")
-        authorize(request, x_api_key, units=len(rows), need="batch uploads")
+        return data
+
+    def book_context() -> tuple[dict[str, Any], list[str], dict[str, Any]]:
+        """Freshness, the warnings every book output leads with, and the data stamp for exports."""
+        cur = cursor()
+        try:
+            fresh = book.freshness(cur, panel)
+            stamp = book.data_stamp(cur, panel, model, provenance.summary(cur)["kind"])
+        finally:
+            cur.close()
+        return fresh, book.warnings_for(data_notice, fresh), stamp
+
+    def score_book(rows: list[dict[str, str]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]], dict[str, int]]:
+        """Match and score uploaded rows: (ranked results, unmatched, status counts)."""
         cur = cursor()
         try:
             matches = match_rows(cur, rows, directory=directory)
@@ -354,30 +362,69 @@ def create_app(
             {"input_row": int(m["rec_id"]), "input_name": m["original_name"], "reason": m["status"]}
             for m in matches[matches["status"] != "matched"].to_dict("records")
         ]
-        counts = matches["status"].value_counts().to_dict()
+        counts = {k: int(v) for k, v in matches["status"].value_counts().to_dict().items()}
+        return results, unmatched, counts
+
+    @app.post("/score-batch")
+    def score_batch(request: Request, file: UploadFile = File(...), format: str = "json",
+                    x_api_key: str | None = Header(None)) -> Any:
+        """Score a book of business. `?format=csv` returns the ranked spreadsheet."""
+        # Sync on purpose: FastAPI runs it in a worker thread, so a large book
+        # doesn't block the event loop while DuckDB works.
+        if format not in ("json", "csv"):
+            raise HTTPException(status_code=400, detail="format must be json or csv")
+        rows = parse_upload(read_csv_upload(file))
+        if not rows:
+            raise HTTPException(status_code=400, detail="CSV has no data rows.")
+        authorize(request, x_api_key, units=len(rows), need="batch uploads")
+        results, unmatched, counts = score_book(rows)
+        fresh, warnings, stamp = book_context()
+        newest = fresh["newest_filing_year"]
+        if format == "csv":
+            return Response(content=book.to_csv(results, unmatched, warnings=warnings, stamp=stamp, newest_year=newest),
+                            media_type="text/csv",
+                            headers={"Content-Disposition": 'attachment; filename="book-scored.csv"'})
+        for r in results:
+            r["filing_note"] = book.filing_note(r.get("latest_year"), newest)
         return {
             "summary": {
                 "n_input_rows": len(rows),
                 "n_matched": len(results),
                 "n_unmatched": len(unmatched),
-                "status_counts": {k: int(v) for k, v in counts.items()},
+                "status_counts": counts,
                 "ranked_by": "expected_tcr_next (size-adjusted expected case rate), then p_any_next",
                 "data_notice": data_notice,
+                "freshness": fresh,
+                "warnings": warnings,
             },
+            "book": book.summarize(results, unmatched, n_input_rows=len(rows), newest_year=newest),
+            "data_stamp": stamp,
             "results": results,
             "unmatched": unmatched,
         }
+
+    @app.post("/book-report-pdf")
+    def book_report_pdf(request: Request, file: UploadFile = File(...),
+                        x_api_key: str | None = Header(None)) -> Response:
+        """Portfolio summary of a book as a PDF: concentration, visit list, rising rates, inspections."""
+        rows = parse_upload(read_csv_upload(file))
+        if not rows:
+            raise HTTPException(status_code=400, detail="CSV has no data rows.")
+        account = authorize(request, x_api_key, units=len(rows), need="batch uploads")
+        if account is not None and not account.limits.get("pdf_reports"):
+            raise HTTPException(status_code=403, detail=f"The {account.limits['name']} tier does not include PDFs.")
+        results, unmatched, _ = score_book(rows)
+        fresh, warnings, stamp = book_context()
+        summary = book.summarize(results, unmatched, n_input_rows=len(rows), newest_year=fresh["newest_filing_year"])
+        pdf = book.render_pdf(summary, warnings=warnings, stamp=stamp, caveats=STANDARD_CAVEATS)
+        return Response(content=pdf, media_type="application/pdf",
+                        headers={"Content-Disposition": 'attachment; filename="book-summary.pdf"'})
 
     @app.post("/sst-batch")
     def sst_batch(request: Request, file: UploadFile = File(...), format: str = "json",
                   x_api_key: str | None = Header(None)) -> Any:
         """SST positions for a client list (an extension center's plants, a broker's book)."""
-        if not file.filename or not file.filename.lower().endswith(".csv"):
-            raise HTTPException(status_code=400, detail="File must be a .csv")
-        data = file.file.read(MAX_UPLOAD_BYTES + 1)
-        if len(data) > MAX_UPLOAD_BYTES:
-            raise HTTPException(status_code=413, detail=f"File too large: the limit is {MAX_UPLOAD_BYTES // 1_048_576} MB.")
-        rows = parse_upload(data)
+        rows = parse_upload(read_csv_upload(file))
         if not rows:
             raise HTTPException(status_code=400, detail="CSV has no data rows.")
         authorize(request, x_api_key, units=len(rows), need="batch uploads")
