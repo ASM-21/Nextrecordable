@@ -260,6 +260,19 @@ def create_app(
             return [clean_tree(v) for v in value]
         return _clean(value)
 
+    def add_freshness(report: dict[str, Any]) -> dict[str, Any]:
+        """Data notice, database staleness and per-site filing age on a single-establishment report."""
+        cur = cursor()
+        try:
+            fresh = book.freshness(cur, panel)
+        finally:
+            cur.close()
+        report["data_notice"] = data_notice
+        report["freshness"] = fresh
+        report["stale_notice"] = fresh["note"]
+        report["filing_note"] = book.filing_note(report.get("latest_year"), fresh["newest_filing_year"])
+        return report
+
     @app.post("/score-pdf")
     def score_pdf(req: ScoreRequest, request: Request, x_api_key: str | None = Header(None)) -> Response:
         authorize(request, x_api_key, need="PDF reports")
@@ -269,7 +282,7 @@ def create_app(
             report = risk_report(cur, m["estab_key"], model, panel_table=panel, scores_table=scores_table)
         finally:
             cur.close()
-        report["data_notice"] = data_notice
+        add_freshness(report)
         return Response(content=render_risk_pdf(report), media_type="application/pdf",
                         headers={"Content-Disposition": 'attachment; filename="injury-risk.pdf"'})
 
@@ -311,8 +324,7 @@ def create_app(
             m = resolve(cur, req)
             report = risk_report(cur, m["estab_key"], model, panel_table=panel, scores_table=scores_table)
             report["match_info"] = match_info(m, req)
-            report["data_notice"] = data_notice
-            return report
+            return add_freshness(report)
         finally:
             cur.close()
 

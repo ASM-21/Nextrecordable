@@ -110,3 +110,18 @@ def test_book_pdf_needs_a_batch_tier_with_pdfs(world, tmp_path):
 def test_read_export_rejects_a_plain_book():
     with pytest.raises(ValueError, match="no estab_key column"):
         book.read_export(b"name,state,zip\nAcme,IL,60601\n")
+
+
+def test_single_reports_carry_staleness(client, world, monkeypatch):
+    from nextrecordable.report import render_pdf
+
+    e = world["estabs"][0]
+    q = {"name": e["establishment_name"], "state": e["state"], "zip_code": e["zip_code"]}
+    body = client.post("/score", json=q).json()
+    assert body["freshness"]["stale"] is False and body["stale_notice"] is None
+    newest = body["freshness"]["newest_filing_year"]
+    monkeypatch.setattr(book, "_today", lambda today: date(newest + 4, 1, 2))
+    body = client.post("/score", json=q).json()
+    assert body["stale_notice"].startswith("STALE DATA")
+    raw = render_pdf({**body, "filing_note": book.filing_note(newest - 2, newest)}, compress=False)
+    assert b"STALE DATA" in raw and b"latest filing is" in raw

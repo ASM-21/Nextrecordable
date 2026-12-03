@@ -205,6 +205,11 @@ def risk_report(
     if enf_cols and latest[enf_cols].notna().any(axis=None):
         enforcement = {c: _clean(latest.iloc[0][c]) for c in enf_cols}
 
+    from .explain import explain_estimate, peer_benchmark
+
+    explanation = explain_estimate(con, estab_key, result, panel_table=panel,
+                                   served_tcr=scores["expected_tcr_next"])
+    benchmark = peer_benchmark(con, estab_key, panel_table=panel)
     level, note = confidence_for(len(history))
     tb = result.metrics.get("test_binary", {})
     tr = result.metrics.get("test_rate", {})
@@ -228,6 +233,9 @@ def risk_report(
         "drivers_note": (None if result.rate_served == "model" else
                          "The boosted rate model did not beat the experience-rated estimate on the holdout "
                          "year, so the estimate shown is the experience-rated one and has no model drivers."),
+        "explanation": None if explanation is None else {k: _clean(v) if not isinstance(v, list) else v
+                                                         for k, v in explanation.items()},
+        "peer_benchmark": benchmark,
         "enforcement": enforcement,
         "confidence": level,
         "confidence_note": note,
@@ -292,6 +300,9 @@ def render_pdf(report: dict[str, Any], *, compress: bool = True) -> bytes:
             "sample", parent=warn, textColor=colors.HexColor("#1d3d8f"), borderColor=colors.HexColor("#1d3d8f"))))
     if notice:
         story.append(Paragraph(esc(notice), warn))
+    for extra in (report.get("stale_notice"), report.get("filing_note")):
+        if extra:
+            story.append(Paragraph(esc(extra), warn))
     if report.get("error"):
         story.append(Paragraph(esc(report.get("message", "No data.")), body))
     else:
@@ -332,6 +343,17 @@ def render_pdf(report: dict[str, Any], *, compress: bool = True) -> bytes:
                                ("VALIGN", (0, 0), (-1, -1), "TOP"), ("TOPPADDING", (0, 0), (-1, -1), 2),
                                ("BOTTOMPADDING", (0, 0), (-1, -1), 2)]))
         story += [Spacer(1, 6), t]
+        expl = report.get("explanation") or {}
+        if expl.get("sentences"):
+            story.append(Paragraph("Why this number", h2))
+            for line in expl["sentences"]:
+                story.append(Paragraph(esc(line), body))
+        bench = report.get("peer_benchmark") or {}
+        if bench.get("sentences"):
+            story.append(Paragraph("Against similar sites", h2))
+            story.append(Paragraph(esc(bench["sentences"][0]), body))
+            for line in bench["sentences"][1:]:
+                story.append(Paragraph(esc(line), small))
         drivers = report.get("risk_drivers") or []
         if drivers:
             story.append(Paragraph("What moves the estimate off its starting point", h2))
