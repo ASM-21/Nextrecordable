@@ -7,7 +7,11 @@ rows into what a broker works from:
     it rests on, with a machine-readable stamp that `book-changes` reads back;
   - a summary of the whole book: where next year's expected cases concentrate,
     which accounts to visit first, whose rate is rising, who was inspected;
-  - a PDF of that summary (`POST /book-report-pdf`).
+  - a PDF of that summary (`POST /book-report-pdf`);
+  - what changed since an earlier export (`POST /book-changes`): new filing
+    years, band moves, rate swings, new inspections. Books are not stored, so
+    the broker uploads the earlier export and it is re-scored by establishment
+    key; its stamp says whether the data could have changed at all.
 
 Every output carries the data notice (third-party, undeclared or synthetic
 files) and a freshness note when the newest filings loaded are old, so a
@@ -205,6 +209,117 @@ def read_export(data: bytes) -> tuple[dict[str, Any] | None, list[dict[str, str]
                          "POST /score-batch?format=csv first.")
     rows = [r for r in reader if (r.get("estab_key") or "").strip()]
     return stamp, rows
+
+
+# ------------------------------------------------------------------ changes
+
+RATE_CHANGE = 0.20
+STAMP_FIELDS = (
+    ("newest_filing_year", "newest filing year"),
+    ("data_provenance", "data source"),
+    ("model_trained_through", "model training year"),
+    ("rate_served", "rate method"),
+)
+CHANGE_KINDS = ("new_filing", "band_move", "rate_change", "new_inspection", "now_older_filing", "not_found")
+
+
+def data_changes(prev: dict[str, Any] | None, now: dict[str, Any]) -> dict[str, Any]:
+    """What differs between the stamp an export was scored on and the data loaded now."""
+    if not prev:
+        return {"known": False, "refreshed": None, "differences": [],
+                "note": "The uploaded export has no data stamp, so it cannot say whether the data was refreshed. "
+                        "Accounts are compared as filed."}
+    diffs = [{"field": f, "label": label, "before": prev.get(f), "now": now.get(f)}
+             for f, label in STAMP_FIELDS if prev.get(f) != now.get(f)]
+    if not diffs:
+        note = (f"Nothing in the data has changed since this export was scored on {prev.get('scored_on')} "
+                f"(filings through {prev.get('newest_filing_year')}), so no score could have moved. Any "
+                "difference below comes from a bug, not from new information.")
+    else:
+        note = "Data refreshed since the export: " + "; ".join(
+            f"{d['label']} {d['before']} to {d['now']}" for d in diffs) + "."
+    if prev.get("data_provenance") != now.get("data_provenance"):
+        note += (" The export and today's scores rest on different data sources, so changes may reflect the switch "
+                 "rather than the establishments.")
+    return {"known": True, "refreshed": bool(diffs), "differences": diffs, "note": note}
+
+
+def _pct_change(before: float | None, now: float | None) -> float | None:
+    if before is None or now is None or before <= 0:
+        return None
+    return now / before - 1
+
+
+def account_changes(before: dict[str, Any], now: dict[str, Any] | None, *, newest_year: int | None) -> list[dict[str, Any]]:
+    """Changes worth a broker's attention for one account, each with a plain sentence."""
+    if now is None:
+        return [{"kind": "not_found", "text": "No longer in the loaded filings; it may have been renamed or merged."}]
+    out = []
+    y0, y1 = _num(before.get("latest_year")), _num(now.get("latest_year"))
+    if y0 is not None and y1 is not None and y1 > y0:
+        out.append({"kind": "new_filing", "text": f"New filing for {int(y1)} (export had {int(y0)})."})
+    b0, b1 = before.get("risk_band") or None, now.get("risk_band") or None
+    if b0 != b1 and b1 is not None:
+        out.append({"kind": "band_move", "text": f"Risk band moved from {b0 or 'no score'} to {b1}."})
+    r0, r1 = _num(before.get("expected_tcr_next")), _num(now.get("expected_tcr_next"))
+    ch = _pct_change(r0, r1)
+    if ch is not None and abs(ch) >= RATE_CHANGE:
+        out.append({"kind": "rate_change", "change": ch,
+                    "text": f"Expected case rate {'up' if ch > 0 else 'down'} {abs(round(100 * ch))}%, "
+                            f"from {r0:.1f} to {r1:.1f}."})
+    i0, i1 = _num(before.get("enf_inspections_2y")) or 0, _num(now.get("enf_inspections_2y"))
+    if i1 is not None and i1 > i0:
+        pen = _num(now.get("enf_initial_penalty_2y"))
+        out.append({"kind": "new_inspection",
+                    "text": f"OSHA inspections in the last two years went from {int(i0)} to {int(i1)}"
+                            + (f"; initial penalties now ${pen:,.0f}." if pen else ".")})
+    if not (before.get("filing_note") or "").strip() and filing_note(now.get("latest_year"), newest_year):
+        out.append({"kind": "now_older_filing",
+                    "text": f"No filing for {newest_year}; the score still rests on {int(y1) if y1 else 'an older year'}."})
+    return out
+
+
+def compare(previous: list[dict[str, str]], current: dict[str, dict[str, Any]], *, prev_stamp: dict[str, Any] | None,
+            stamp: dict[str, Any], newest_year: int | None) -> dict[str, Any]:
+    """Compare an earlier export (rows from read_export) with today's scores keyed by estab_key."""
+    data = data_changes(prev_stamp, stamp)
+    changed, seen = [], set()
+    for row in previous:
+        key = row["estab_key"].strip()
+        if key in seen:
+            continue
+        seen.add(key)
+        now = current.get(key)
+        items = account_changes(row, now, newest_year=newest_year)
+        if not items:
+            continue
+        name = (now or {}).get("establishment_name") or row.get("establishment_name") or row.get("input_name")
+        changed.append({"estab_key": key, "input_name": row.get("input_name") or "", "establishment_name": name,
+                        "city": (now or row).get("city"), "state": (now or row).get("state"),
+                        "risk_band": (now or {}).get("risk_band"),
+                        "expected_tcr_next": _num((now or {}).get("expected_tcr_next")),
+                        "expected_cases_next": _num((now or {}).get("expected_cases_next")),
+                        "kinds": [i["kind"] for i in items], "changes": items})
+    changed.sort(key=lambda r: (-len(r["kinds"]), -(r["expected_cases_next"] or 0.0)))
+    counts = {k: sum(k in r["kinds"] for r in changed) for k in CHANGE_KINDS}
+    return {"report": "book_changes", "previous_stamp": prev_stamp, "data_stamp": stamp, "data": data,
+            "n_accounts_compared": len(seen), "n_changed": len(changed), "counts": counts, "changed": changed}
+
+
+CHANGE_COLUMNS = ("estab_key", "input_name", "establishment_name", "city", "state", "risk_band",
+                  "expected_tcr_next", "expected_cases_next", "kinds", "changes")
+
+
+def changes_csv(report: dict[str, Any], *, warnings: list[str]) -> str:
+    buf = io.StringIO()
+    for w in [*warnings, report["data"]["note"]]:
+        buf.write(f"# {w}\n")
+    w = csv.DictWriter(buf, fieldnames=list(CHANGE_COLUMNS), extrasaction="ignore", lineterminator="\n")
+    w.writeheader()
+    for r in report["changed"]:
+        w.writerow({**{k: _clean(r.get(k)) for k in CHANGE_COLUMNS}, "kinds": " ".join(r["kinds"]),
+                    "changes": " ".join(c["text"] for c in r["changes"])})
+    return buf.getvalue()
 
 
 # ---------------------------------------------------------------------- PDF

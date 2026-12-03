@@ -9,6 +9,7 @@ Endpoints
   POST /book-report-pdf  the book summary as a PDF (concentration, visit list, rising, inspected)
   POST /renewal-prep      one account's renewal sheet: the number, why, peers, SST, topics to raise
   POST /renewal-pdf       the same as a PDF (paid tiers)
+  POST /book-changes      what changed since an earlier CSV export: new filings, band moves, inspections
   POST /score-pdf         the /score report as a PDF (broker leave-behind)
   POST /sst-exposure      position against OSHA's Site-Specific Targeting criteria (JSON)
   POST /sst-exposure-pdf  the same report as a PDF
@@ -459,6 +460,38 @@ def create_app(
         pdf = book.render_pdf(summary, warnings=warnings, stamp=stamp, caveats=STANDARD_CAVEATS)
         return Response(content=pdf, media_type="application/pdf",
                         headers={"Content-Disposition": 'attachment; filename="book-summary.pdf"'})
+
+    @app.post("/book-changes")
+    def book_changes(request: Request, file: UploadFile = File(...), format: str = "json",
+                     x_api_key: str | None = Header(None)) -> Any:
+        """What changed since an earlier `/score-batch?format=csv` export. Books are never stored,
+        so the export is the memory: it is re-scored by establishment key, no re-matching."""
+        if format not in ("json", "csv"):
+            raise HTTPException(status_code=400, detail="format must be json or csv")
+        try:
+            prev_stamp, previous = book.read_export(read_csv_upload(file))
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
+        if not previous:
+            raise HTTPException(status_code=400, detail="The export has no matched accounts to compare.")
+        authorize(request, x_api_key, units=len(previous), need="batch uploads")
+        keys = [r["estab_key"].strip() for r in previous]
+        cur = cursor()
+        try:
+            scored = score_keys(cur, keys, panel_table=panel, scores_table=scores_table)
+        finally:
+            cur.close()
+        current = {r["estab_key"]: {k: _clean(v) for k, v in r.items()} for r in scored.to_dict("records")}
+        fresh, warnings, stamp = book_context()
+        report = book.compare(previous, current, prev_stamp=prev_stamp, stamp=stamp,
+                              newest_year=fresh["newest_filing_year"])
+        if format == "csv":
+            return Response(content=book.changes_csv(report, warnings=warnings), media_type="text/csv",
+                            headers={"Content-Disposition": 'attachment; filename="book-changes.csv"'})
+        report["data_notice"] = data_notice
+        report["freshness"] = fresh
+        report["warnings"] = warnings
+        return clean_tree(report)
 
     @app.post("/sst-batch")
     def sst_batch(request: Request, file: UploadFile = File(...), format: str = "json",
