@@ -7,6 +7,8 @@ Endpoints
   POST /score-batch   CSV upload (a broker's book), ranked by expected case rate, with a
                       book summary; ?format=csv returns the ranked spreadsheet
   POST /book-report-pdf  the book summary as a PDF (concentration, visit list, rising, inspected)
+  POST /renewal-prep      one account's renewal sheet: the number, why, peers, SST, topics to raise
+  POST /renewal-pdf       the same as a PDF (paid tiers)
   POST /score-pdf         the /score report as a PDF (broker leave-behind)
   POST /sst-exposure      position against OSHA's Site-Specific Targeting criteria (JSON)
   POST /sst-exposure-pdf  the same report as a PDF
@@ -55,7 +57,7 @@ from fastapi import FastAPI, File, Header, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, Response
 from pydantic import BaseModel, Field
 
-from . import billing, book, provenance, sst
+from . import billing, book, provenance, renewal, sst
 from .accounts import Account, AccountStore, QuotaExceeded, load_tiers
 from .mailer import Mailer, key_email, mailer_from_env, recovery_email
 from .match import build_directory, match_rows, suggestions
@@ -327,6 +329,32 @@ def create_app(
             return add_freshness(report)
         finally:
             cur.close()
+
+    def renewal_for(req: ScoreRequest) -> dict[str, Any]:
+        cur = cursor()
+        try:
+            m = resolve(cur, req)
+            risk = risk_report(cur, m["estab_key"], model, panel_table=panel, scores_table=scores_table)
+            sst_report = clean_tree(sst.sst_exposure(cur, m["estab_key"], panel_table=panel))
+        finally:
+            cur.close()
+        risk = add_freshness(clean_tree(risk))
+        prep = renewal.renewal_prep(risk, sst_report, newest_year=risk["freshness"]["newest_filing_year"])
+        prep["data_notice"] = data_notice
+        prep["match_info"] = match_info(m, req)
+        return prep
+
+    @app.post("/renewal-prep")
+    def renewal_prep(req: ScoreRequest, request: Request, x_api_key: str | None = Header(None)) -> dict[str, Any]:
+        """Renewal sheet as JSON: risk report, SST summary and discussion topics drawn from the filings."""
+        authorize(request, x_api_key, need="PDF reports")
+        return renewal_for(req)
+
+    @app.post("/renewal-pdf")
+    def renewal_pdf(req: ScoreRequest, request: Request, x_api_key: str | None = Header(None)) -> Response:
+        authorize(request, x_api_key, need="PDF reports")
+        return Response(content=renewal.render_pdf(renewal_for(req)), media_type="application/pdf",
+                        headers={"Content-Disposition": 'attachment; filename="renewal-prep.pdf"'})
 
     def read_csv_upload(file: UploadFile) -> bytes:
         if not file.filename or not file.filename.lower().endswith(".csv"):
