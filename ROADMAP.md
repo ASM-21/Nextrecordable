@@ -12,6 +12,8 @@
 - A rate model that beats experience rating on the holdout year, or drop the boosted model entirely.
 - DOL `osha_accident` features (already downloaded, not used).
 - Self-serve key reissue and a customer portal link from `/account`.
+- Broker features on official data: re-run the renewal and change reports once the osha.gov files are loaded, and regenerate the sample report.
+- A change-report PDF for a quarterly book review, once a broker asks for one.
 
 ## Later
 

@@ -223,6 +223,8 @@ function renderReport(r) {
     : (r.drivers_note ? `<p class="note">${esc(r.drivers_note)}</p>` : "");
   out.innerHTML = `
     ${r.data_notice ? `<p class="datanotice">${esc(r.data_notice)}</p>` : ""}
+    ${r.stale_notice ? `<p class="datanotice">${esc(r.stale_notice)}</p>` : ""}
+    ${r.filing_note ? `<p class="datanotice">${esc(r.filing_note)}</p>` : ""}
     <p class="who wide">${esc(r.establishment_name)}</p>
     <p class="where">${esc(r.street_address || "")}${r.street_address ? ", " : ""}${esc(r.city || "")} ${esc(r.state)} ${esc(r.zip5)}. NAICS ${esc(r.naics_code || "n/a")}. Latest filing ${r.latest_year}.</p>
     <div class="forecast"><span class="rate wide">${num(r.expected_tcr_next)}</span>
@@ -240,6 +242,8 @@ function renderReport(r) {
       <li><span>OSHA inspections, last two years</span><span>${enf}</span></li>
       <li><span>Confidence</span><span>${esc(r.confidence.charAt(0).toUpperCase() + r.confidence.slice(1))}, ${esc(r.confidence_note)}</span></li>
     </ul>
+    ${(r.explanation && r.explanation.sentences && r.explanation.sentences.length) ? `<h2>Why this number</h2>${r.explanation.sentences.map((x) => `<p class="note">${esc(x)}</p>`).join("")}` : ""}
+    ${(r.peer_benchmark && r.peer_benchmark.sentences && r.peer_benchmark.sentences.length) ? `<h2>Against similar sites</h2>${r.peer_benchmark.sentences.map((x) => `<p class="note">${esc(x)}</p>`).join("")}` : ""}
     ${driversBlock}
     <h2>Filed with OSHA</h2>
     <div class="table-wrap"><table><thead><tr><th>Year</th><th>Employees</th><th>Recordable cases</th><th>Case rate</th><th>Industry median</th></tr></thead><tbody>${rows}</tbody></table></div>

@@ -33,6 +33,44 @@
   "risk_drivers": [],
   "rate_served": "credibility",
   "drivers_note": "The boosted rate model did not beat the experience-rated estimate on the holdout year, so the estimate shown is the experience-rated one and has no model drivers.",
+  "explanation": {
+    "method": "experience_rated",
+    "own_years": [
+      2022,
+      2023
+    ],
+    "own_cases": 16.0,
+    "own_hours": 378400.0,
+    "own_tcr": 8.4567,
+    "industry_group": "NAICS 3323",
+    "industry_tcr": 4.6,
+    "credibility_hours": 200000.0,
+    "weight_on_own_record": 0.6542,
+    "experience_rated_tcr_next": 7.1231,
+    "model_adjustment": null,
+    "sentences": [
+      "It starts from this site's own record: 16 recordable cases in 378,400 hours worked in 2022 and 2023, a rate of 8.5 per 100 full-time workers.",
+      "That record gets 65% of the weight because it covers 378,400 hours; the other 35% goes to the pooled rate of NAICS 3323, 4.6. A site's own record earns more weight the more hours it covers: 200,000 hours (about 100 full-time workers for a year) earns half.",
+      "So 0.65 x 8.5 + 0.35 x 4.6 = 7.1 expected recordable cases per 100 full-time workers in 2024."
+    ]
+  },
+  "peer_benchmark": {
+    "available": true,
+    "year": 2023,
+    "group": "NAICS 3323 filers with 50 to 99 employees",
+    "size_band": "50 to 99 employees",
+    "n_peers": 412,
+    "tcr": 9.37,
+    "dart_rate": 6.25,
+    "peer_median_tcr": 4.1,
+    "peer_median_dart_rate": 2.2,
+    "share_peers_lower_tcr": 0.88,
+    "share_peers_lower_dart_rate": 0.9,
+    "sentences": [
+      "Among 412 NAICS 3323 filers with 50 to 99 employees in 2023, 88% filed a lower case rate than this site's 9.4 (median 4.1) and 90% a lower DART rate than its 6.2 (median 2.2).",
+      "These are rates as filed, looking back; the risk band compares next year's estimates."
+    ]
+  },
   "enforcement": {
     "enf_inspections_2y": 1,
     "enf_citations_2y": 3,

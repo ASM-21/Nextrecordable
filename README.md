@@ -24,6 +24,9 @@ For one establishment (lookup page at `/` or `POST /score`) or a whole book of b
 | `history`, `enforcement` | filed injury counts and rates by year; OSHA inspections, citations and initial penalties in the last two years |
 | `caveats` | always included, see below |
 | `data_notice` | null when the loaded files are OSHA's own; otherwise says they are third-party copies, undeclared or synthetic |
+| `stale_notice`, `filing_note` | set when the newest filings loaded are old (a newer year has very likely been published), or when this site's latest filing is older than the rest of the data |
+| `explanation` | the experience-rated estimate taken apart: own cases and hours, industry rate, the weight on each, and the arithmetic, in sentences a client can check against their Form 300A |
+| `peer_benchmark` | share of same-industry, same-size filers with a lower filed case and DART rate in the same year |
 
 `expected_tcr_next` comes from the boosted rate model only when that model beat the experience-rated estimate on the holdout year. On the current data it did not, so the experience-rated estimate is served and `risk_drivers` are not shown (`rate_served` in `/health`).
 
@@ -64,6 +67,12 @@ What survived: the binary model's edge holds inside every size band, for establi
 - `ONE-PAGER.md` and `one-pager.pdf`: what a score is, where a broker uses it, how well it works, and its limits.
 - `VALIDATION.md`: the evidence a buyer's analyst asks for (ranking a book, calibration, rate level, the checks that tried to break it).
 - `sample-report.pdf`: the injury risk report on a fictional establishment, to show the layout.
+
+What a broker works from, through the API (batch endpoints need a tier with batch uploads):
+
+- **Book of business.** `/score-batch?format=csv` returns the book ranked by expected rate, led by lines saying what data it rests on. `/book-report-pdf` summarizes it: where next year's expected cases concentrate, which accounts to visit first, whose rate is rising, who was inspected.
+- **Renewal prep.** `/renewal-pdf` turns one account's record into an agenda: the number and why, how it compares with same-size peers, its SST position, and topics to raise, each citing the filing it rests on and ending in a question for the insured. No topic predicts an inspection or a loss.
+- **What changed.** Upload last quarter's export to `/book-changes` to see new filing years, band moves, expected-rate swings of 20% or more and new inspections. Books are never stored, so the export is the memory; its stamp says when nothing in the data could have changed.
 
 `nextrecordable validate` adds a full gains table, calibration by size band and sector, and a rate-level check to `reports/validation.json`; `nextrecordable broker-docs` rewrites `docs/broker/` from the results. `nextrecordable demo-pack --state PA --zip3 180` writes risk and SST PDFs for real establishments in a territory, one per risk band, to `reports/examples/` (gitignored: they name real establishments, so they are for showing in a meeting, not for sending).
 
@@ -131,6 +140,11 @@ curl -X POST localhost:8000/score -H "Content-Type: application/json" \
   -d '{"name": "Acme Forge Inc", "state": "IL", "zip_code": "61602", "street_address": "5 Mill Rd"}'
 
 curl -X POST localhost:8000/score-batch -H "X-API-Key: $KEY" -F "file=@book_of_business.csv"
+curl -X POST "localhost:8000/score-batch?format=csv" -H "X-API-Key: $KEY" -F "file=@book_of_business.csv" -o book-scored.csv
+curl -X POST localhost:8000/book-changes -H "X-API-Key: $KEY" -F "file=@book-scored.csv"
+
+curl -X POST localhost:8000/renewal-pdf -H "X-API-Key: $KEY" -H "Content-Type: application/json" \
+  -d '{"name": "Acme Forge Inc", "state": "IL", "zip_code": "61602"}' -o renewal-prep.pdf
 
 curl -X POST localhost:8000/score-pdf -H "X-API-Key: $KEY" -H "Content-Type: application/json" \
   -d '{"name": "Acme Forge Inc", "state": "IL", "zip_code": "61602"}' -o injury-risk.pdf
