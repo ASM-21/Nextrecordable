@@ -22,10 +22,13 @@ and nothing in data/ is deleted. What it does, in order:
 7. Rewrite data/raw/SOURCES.json as "official" (the old one is kept as
    SOURCES.previous.json). Once no file is a third-party copy, the data
    notice drops out of every output by itself.
-8. Run load, build, sanity, train and falsify.
+8. Run load, build, sanity, train and falsify, then validate, broker-docs,
+   every committed region summary, and findings (FINDINGS.md and the
+   README's status and results), so every committed document carries the
+   new numbers.
 
-After it finishes, `pytest tests/test_docs.py` names every number in
-FINDINGS.md and the README that no longer matches reports/*.json.
+After it finishes, `make push-official` commits reports/, docs/broker/,
+FINDINGS.md and README.md to a new branch and pushes it.
 """
 
 from __future__ import annotations
@@ -199,6 +202,21 @@ def stash_copies(summary_dir: Path, years: list[int]) -> list[Path]:
         shutil.move(str(p), str(target))
         moved.append(target)
     return moved
+
+
+def region_commands(regions_dir: Path) -> list[list[str]]:
+    """`region-summary` arguments that rebuild every committed region report from its own definition."""
+    out = []
+    for p in sorted(Path(regions_dir).glob("*.json")):
+        r = json.loads(p.read_text())
+        d = r.get("definition") or {}
+        if not (r.get("region") and d.get("state") and d.get("zip3")):
+            continue
+        args = ["region-summary", "--name", r["region"], "--state", d["state"]]
+        args += [a for z in d["zip3"] for a in ("--zip3", str(z))]
+        args += [a for n in d.get("naics2", []) for a in ("--naics2", str(n))]
+        out.append(args)
+    return out
 
 
 def official_sources(raw_dir: Path, years: dict[int, str], downloaded: dt.date,
@@ -388,9 +406,62 @@ def run(
         run_cli(["sanity"])
         run_cli(["train"])
         run_cli(["falsify"])
+        run_cli(["validate"])
+        run_cli(["broker-docs"])
+        for args in region_commands(reports_dir / "regions"):
+            run_cli(args)
+        run_cli(["findings"])
 
     minutes = (time.monotonic() - t0) / 60
-    log(f"Done in {minutes:.0f} min. Next: `pytest tests/test_docs.py` lists the numbers to update "
-        "in FINDINGS.md and the README; commit reports/ and those edits, never data/.")
+    if train:
+        log(f"Done in {minutes:.0f} min. Reports, broker docs, FINDINGS.md and the README now carry the new "
+            "numbers. Next: `make push-official` commits them (never data/) to a new branch and pushes it.")
+    else:
+        log(f"Done in {minutes:.0f} min. Files are downloaded, checked and declared; rerun without --no-train "
+            "to rebuild.")
     return {"status": status, "checked": checked, "comparison": comparison,
             "moved_copies": [str(p) for p in moved], "sources": sources}
+
+
+# ------------------------------------------------------------------ publishing the results
+
+PUBLISH_PATHS = ("reports", "docs/broker", "FINDINGS.md", "README.md")
+
+
+def push_official(root: Path = Path("."), *, branch: str | None = None, check: bool = True,
+                  git: Callable[[list[str]], str] | None = None,
+                  run_tests: Callable[[], int] | None = None, log: Callable[[str], None] = print) -> str:
+    """Commit the regenerated results to a new branch and push it. Returns the branch name.
+
+    Refuses unless reports/metrics.json says every input file is official and the
+    document tests pass, so a half-finished run never leaves the machine. Commits
+    only PUBLISH_PATHS; data/ is gitignored and never staged.
+    """
+    root = Path(root)
+
+    def _git(args: list[str]) -> str:
+        return subprocess.run(["git", *args], cwd=root, check=True, capture_output=True, text=True).stdout
+
+    git = git or _git
+    kind = (json.loads((root / "reports" / "metrics.json").read_text()).get("data_provenance") or {}).get("kind")
+    if kind != "official":
+        raise RefreshError(f"reports/metrics.json says the inputs are '{kind}', not official; "
+                           "run `nextrecordable refresh-official` first.")
+    if check:
+        def _tests() -> int:
+            return subprocess.run([sys.executable, "-m", "pytest", "-q", "tests/test_docs.py",
+                                   "tests/test_findings.py", "tests/test_broker.py"], cwd=root).returncode
+
+        if (run_tests or _tests)() != 0:
+            raise RefreshError("The document tests failed; nothing was committed. Their output says which file "
+                               "disagrees with reports/.")
+    branch = branch or f"official-osha-data-{dt.date.today():%Y%m%d}"
+    git(["checkout", "-b", branch])
+    git(["add", "--", *PUBLISH_PATHS])
+    if not git(["diff", "--cached", "--name-only"]).strip():
+        raise RefreshError("Nothing changed in reports/, docs/broker/, FINDINGS.md or README.md.")
+    git(["commit", "-m", "Rerun on official OSHA ITA files\n\nreports/, docs/broker/, FINDINGS.md and the "
+         "README regenerated by `nextrecordable refresh-official`."])
+    git(["push", "-u", "origin", branch])
+    log(f"Pushed {branch}. Open a pull request from it, or tell Claude it is pushed.")
+    return branch

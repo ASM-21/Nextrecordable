@@ -1,8 +1,8 @@
-# Findings from the first real-data run
+# Findings on real data
 
 November 2026. ITA Form 300A summaries for calendar years 2019 to 2023 and DOL enforcement records through November 15, 2026. **The ITA files are third-party copies of OSHA's published CSVs, not downloads from osha.gov** (see `DATA-GAPS.md`); every output says so until official files replace them.
 
-Numbers here come from `reports/metrics.json` and `reports/falsification.json`. `tests/test_docs.py` checks each one against those files, so this page cannot drift from the results. Regenerate with `nextrecordable train`, `nextrecordable falsify`.
+Numbers here come from `reports/metrics.json`, `reports/falsification.json` and `reports/link_audit.json`, and the verdicts are computed from them: `nextrecordable findings` rewrites this page after `nextrecordable train` and `nextrecordable falsify`, and `tests/test_findings.py` fails if it was not rerun.
 
 ## Headline, and how far to trust it
 
@@ -10,7 +10,7 @@ Numbers here come from `reports/metrics.json` and `reports/falsification.json`. 
 |---|---|---|
 | Binary model ranks "any recordable case next year" | AUC 0.859 vs 0.813 for a size + NAICS model | survived every check below |
 | Probabilities are calibrated on a year the calibrator never saw | expected calibration error 0.011; Brier 0.147 vs 0.236 for always predicting the base rate | good |
-| The boosted rate model improves on experience rating | **no**: deviance skill -7.1% vs the credibility estimate | product now serves the credibility estimate |
+| The boosted rate model improves on experience rating | **no**: deviance skill -7.1% vs the credibility estimate | the product serves the credibility estimate |
 | The credibility estimate improves on the industry rate | deviance skill of the boosted model vs industry 34.0%; the credibility estimate is better still | good, and it is plain actuarial math |
 
 The binary model is mostly a measure of exposure plus last year's record. That is useful for triage (the top 10% of establishments by predicted probability hold 49.8% of next year's cases, against 44.7% for the size + NAICS model), but it is not a safety-culture detector.
@@ -30,7 +30,7 @@ Inside every employee-count band the model beats the size + NAICS model:
 | 250-999 | 0.899 | 0.766 |
 | 1,000+ | 0.927 | 0.816 |
 
-Simpler rules for comparison, on the whole holdout year: rank by hours worked 0.777, "had a case this year" 0.745, "number of cases this year" 0.815. The last one is the baseline a skeptic should quote. Plain persistence alone does as well as size + NAICS, so the model's margin is over "same as last year", not just over "big sites log cases".
+Simpler rules for comparison, on the whole holdout year: rank by hours worked 0.777, "had a case this year" 0.745, "number of cases this year" 0.815. "number of cases this year" is the baseline a skeptic should quote. Plain persistence alone does as well as size + NAICS, so the model's margin is over "same as last year", not just over "big sites log cases".
 
 ### 2. Is it recognition of establishments seen in training? Mostly no.
 
@@ -38,7 +38,14 @@ Two thirds of holdout rows belong to establishments that also appear in training
 
 ### 3. Is the holdout year special? No.
 
-Retraining with 2021 as the test year (train 2019, validate 2020) gives AUC 0.872 vs 0.832. The boosted rate model ties the credibility estimate there (deviance skill 0.0%) and loses in 2022, so it is not served.
+The same pipeline retrained with each test year in turn (validated on the year before it):
+
+| test year | trained through | AUC, model | AUC, size + NAICS | rate model vs credibility |
+|---|---|---|---|---|
+| 2021 | 2019 | 0.872 | 0.832 | 0.0% |
+| 2022 | 2020 | 0.859 | 0.813 | -7.1% |
+
+The boosted rate model ties the credibility estimate in 2021 and loses in 2022, so it is not served.
 
 ### 4. Leakage across years
 
@@ -61,7 +68,7 @@ For the SST report this matters more than for the model. Among establishments in
 
 ## Matching
 
-7.6% of DOL inspections opened 2019 to 2023 link to an ITA filer. The sanity gate warns below 15%, but most inspections are of construction sites and small employers that never file with ITA, so a low share is expected; the gate threshold was set before real data existed. Precision of the fuzzy links: a random sample of 80 fuzzy links from those years, reviewed pair by pair (name, street, city, ZIP), held 80 correct links out of 80, so precision is at least 96.3% (one-sided 95% bound). The reviewer was Claude, not a second person; labels are in `reports/link_audit.json` by DOL activity number. The closest calls were an adjacent street number in a neighboring town and a parent-company name at the same address. Recall (inspections that should have linked and did not) is not measured.
+7.6% of DOL inspections opened 2019 to 2023 link to an ITA filer. The sanity gate warns below 15%, but most inspections are of construction sites and small employers that never file with ITA, so a low share is expected; the gate threshold was set before real data existed. Precision of the fuzzy links: a random sample of 80 fuzzy links from inspections opened 2019 to 2023, reviewed pair by pair (name, street, city, ZIP), held 80 correct links out of 80, so precision is at least 96.3% (one-sided 95% bound). The reviewer was Claude, not a second person; labels are in `reports/link_audit.json` by DOL activity number. The closest calls were an adjacent street number in a neighboring town and a parent-company name at the same address. Recall (inspections that should have linked and did not) is not measured.
 
 ## Missing filings are mostly churn, not non-compliance
 
