@@ -143,12 +143,14 @@ def attach_renewals(results: list[dict[str, Any]], unmatched: list[dict[str, Any
     """Copy each uploaded row's renewal date onto its scored (or unmatched) row.
 
     `input_row` is the 1-based row of the upload. Adds `renewal_date` (the next one, ISO) and
-    `days_to_renewal`, both None when the row has no readable date. Returns how many rows had a date
-    that could not be read, so the caller can say so.
+    `days_to_renewal`, both None when the row has no readable date. Unmatched rows get them only when
+    the upload has a renewal column, so their shape is unchanged otherwise. Returns how many rows had
+    a date that could not be read, so the caller can say so.
     """
     now = _today(today)
     unreadable = 0
-    for r in [*results, *unmatched]:
+    has_column = any("renewal_date" in row for row in rows)
+    for r in [*results, *(unmatched if has_column else [])]:
         i = int(r.get("input_row") or 0)
         raw = rows[i - 1].get("renewal_date") if 0 < i <= len(rows) else None
         d = parse_renewal_date(raw)

@@ -35,6 +35,12 @@ def test_attach_renewals_copies_dates_by_input_row_and_counts_unreadable_ones():
     assert unmatched[0]["renewal_date"] is None
 
 
+def test_unmatched_rows_keep_their_shape_when_the_upload_has_no_renewal_column():
+    unmatched = [{"input_row": 1, "input_name": "A", "reason": "unmatched"}]
+    book.attach_renewals([], unmatched, [{"name": "A"}], today=TODAY)
+    assert unmatched == [{"input_row": 1, "input_name": "A", "reason": "unmatched"}]
+
+
 def _rows():
     spec = [(1, 30, 5.0), (2, 200, 50.0), (3, 10, 2.0), (4, None, 9.0), (5, 119, 1.0), (6, 121, 8.0)]
     return [{"input_row": i, "establishment_name": f"Site {i}", "expected_cases_next": c, "risk_band": "higher than peers",
