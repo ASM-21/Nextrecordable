@@ -193,7 +193,8 @@ def summarize(results: list[dict[str, Any]], unmatched: list[dict[str, Any]], *,
         return {k: _clean(r.get(k)) for k in (
             "input_row", "establishment_name", "city", "state", "naics_code", "latest_year", "employees",
             "current_tcr", "prior_tcr", "naics4_tcr_median", "expected_tcr_next", "expected_cases_next",
-            "peer_pctile", "risk_band", "enf_inspections_2y", "enf_citations_2y", "enf_initial_penalty_2y")}
+            "peer_pctile", "risk_band", "enf_inspections_2y", "enf_citations_2y", "enf_initial_penalty_2y",
+            "renewal_date", "days_to_renewal")}
 
     rising = sorted((r for r in results if is_rising(r)), key=lambda r: -(_num(r.get("current_tcr")) or 0))
     inspected = sorted((r for r in results if (_num(r.get("enf_inspections_2y")) or 0) > 0),

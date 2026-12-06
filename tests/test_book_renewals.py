@@ -47,6 +47,8 @@ def test_summary_lists_accounts_renewing_inside_the_window_soonest_first():
     assert s["renewal_window_days"] == book.RENEWAL_WINDOW_DAYS == 120
     assert s["n_with_renewal_date"] == 5 and s["n_renewing_soon"] == 3
     assert [r["establishment_name"] for r in s["renewing_soon"]] == ["Site 3", "Site 1", "Site 5"]
+    assert [(r["renewal_date"], r["days_to_renewal"]) for r in s["renewing_soon"]] == [
+        ("d10", 10), ("d30", 30), ("d119", 119)]
 
 
 def test_book_without_renewal_dates_has_no_renewal_list():
