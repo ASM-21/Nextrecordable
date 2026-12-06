@@ -205,6 +205,25 @@ def refresh_official(
         raise typer.Exit(1) from exc
 
 
+@app.command("push-official")
+def push_official_cmd(
+    branch: Annotated[str | None, typer.Option(help="Branch name (default official-osha-data-<date>)")] = None,
+):
+    """After refresh-official: commit reports/, docs/broker/, FINDINGS.md and README.md to a new branch and push."""
+    import subprocess
+
+    from .refresh import RefreshError, push_official
+
+    try:
+        push_official(Path("."), branch=branch, log=console.print)
+    except RefreshError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(1) from exc
+    except subprocess.CalledProcessError as exc:
+        console.print(f"[red]git {' '.join(exc.cmd[1:])} failed: {(exc.stderr or '').strip()}[/red]")
+        raise typer.Exit(1) from exc
+
+
 @app.command()
 def report():
     """Rewrite reports/metrics.json and METRICS.md from the saved model (no retraining)."""
@@ -252,6 +271,17 @@ def broker_docs_cmd(
     from .broker_docs import write_all
 
     for path in write_all(config.REPORTS_DIR, out):
+        console.print(f"[green]{path}[/green]")
+
+
+@app.command()
+def findings(
+    root: Annotated[Path, typer.Option(help="Repository root holding FINDINGS.md and README.md")] = Path("."),
+):
+    """Rewrite FINDINGS.md and the README's status line and results from reports/*.json."""
+    from .findings import write_all
+
+    for path in write_all(config.REPORTS_DIR, root):
         console.print(f"[green]{path}[/green]")
 
 

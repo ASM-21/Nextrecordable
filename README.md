@@ -59,7 +59,8 @@ Holdout year 2022 (predicting 2023), trained through 2020. Full tables in `repor
 | next year's cases in the top 10% | 49.8% | 44.7% |
 | boosted rate model, deviance skill vs experience rating | -7.1% (so it is not served) | |
 
-What survived: the binary model's edge holds inside every size band, for establishments never seen in training, and on a second test year. What did not: the boosted rate model, which loses to plain experience rating. Matching links 7.6% of DOL inspections opened 2019 to 2023 to an ITA filer; most inspections are of sites that never file.
+What survived: the binary model's edge holds inside every size band, for establishments never seen in training and on every test year. What did not: the boosted rate model, which loses to plain experience rating. Matching links 7.6% of DOL inspections opened 2019 to 2023 to an ITA filer; most inspections are of sites that never file.
+
 ## For brokers
 
 `docs/broker/` holds what a broker meeting needs, generated from the results files so the numbers cannot drift:
@@ -127,7 +128,7 @@ nextrecordable falsify         # size bands, unseen establishments, other test y
 nextrecordable serve           # lookup page and API on http://127.0.0.1:8000
 ```
 
-Switching an existing checkout from the third-party ITA copies to osha.gov's own files is one command, `nextrecordable refresh-official` (add `--refresh-dol` to fetch the enforcement files too); `DATA-GAPS.md` says what it does.
+Switching an existing checkout from the third-party ITA copies to osha.gov's own files is `nextrecordable refresh-official` (add `--refresh-dol` to fetch the enforcement files too), which retrains and rewrites every committed document from the new results, then `nextrecordable push-official`, which commits them to a new branch; `DATA-GAPS.md` says what each does. `nextrecordable findings` rewrites FINDINGS.md and the README's results after any rerun.
 
 Optional enforcement features: download `OSHA_inspection.zip` and `OSHA_violation.zip` from data.dol.gov (exact URLs in `DATA-GAPS.md`) and unzip them into `data/raw/dol/inspection/` and `data/raw/dol/violation/` before `run-all`, or load them with `nextrecordable load-enforcement --inspection ... --violation ...`. Declare where every raw file came from in `data/raw/SOURCES.json` (format in `provenance.py`); without it, outputs are marked undeclared.
 

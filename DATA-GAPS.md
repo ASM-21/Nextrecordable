@@ -1,8 +1,8 @@
 # Data gaps: finishing the real run with official files
 
-**Status (2026-11-25).** The model, METRICS.md and the SST report run on real data, but the ITA files are third-party copies, and only five years are loaded. The DOL enforcement files are official (data.dol.gov bulk downloads, snapshot 2026-11-15).
+**Status (2026-12-06).** The model, METRICS.md and the SST report run on real data, but the ITA files are third-party copies, and only five years are loaded. The DOL enforcement files are official (data.dol.gov bulk downloads, snapshot 2026-11-15).
 
-**Why it isn't done yet.** The cloud machines this repo is built on cannot reach osha.gov or data.dol.gov. On 2026-11-25 their outbound proxy refused the connection to both hosts before any request reached OSHA, so the 403s first seen on 2026-11-18 most likely came from that network, not from OSHA's CDN. A home or office connection should work. The download links themselves were checked against OSHA's listing page, https://www.osha.gov/itadata, on 2026-11-25: all nine 2016 to 2024 links in `config.py` are unchanged.
+**Why it isn't done yet.** The cloud machines this repo is built on cannot reach osha.gov or data.dol.gov. On 2026-11-25, and again on 2026-12-06, their outbound proxy refused the connection to both hosts before any request reached OSHA, so the 403s first seen on 2026-11-18 most likely came from that network, not from OSHA's CDN. A home or office connection should work. The download links themselves were checked against OSHA's listing page, https://www.osha.gov/itadata, on 2026-11-25 and again on 2026-12-05: all nine 2016 to 2024 links in `config.py` are unchanged.
 
 | year | what is loaded now | what to load |
 |---|---|---|
@@ -15,37 +15,36 @@
 
 Copies came from `github.com/nbrady387/DSCI-235-Final` at commit `936d58068d3262ea099e031ea1ac82b5c4c918c2`, a 2024 student project. They match OSHA's column layout, but nothing confirms they are unmodified.
 
-## One command (about an hour, most of it waiting)
+## Two commands (about an hour, most of it waiting)
 
 On a machine that can reach osha.gov, from the repo root with the virtualenv active and the existing `data/` folder in place:
 
 ```bash
+git pull
 nextrecordable refresh-official
+nextrecordable push-official
 ```
+
+The first does the whole run and rewrites every committed document from the new results; the second commits them to a new branch and pushes it.
 
 It stops at the first failed check, and a rerun keeps finished downloads. In order, it:
 
 1. Checks every 2016 to 2024 URL and stops before downloading anything if one is gone. A 403 on every URL means the network is refusing osha.gov; try another connection. A 404 on one means OSHA renamed it: fix it in `nextrecordable/config.py` from the listing page.
 2. Downloads the nine summary zips to `data/raw/ita_summary/`.
 3. Checks each zip opens, holds a CSV, and has the columns the build needs. A saved error page fails here.
-4. Compares each official year with the copy it replaces (rows, distinct establishments, death, case and hours totals) and writes `reports/official_vs_copy.json`. Counts only. 2023 will differ, because the copy stopped in March 2024; any other year that differs is worth a line in FINDINGS.md.
+4. Compares each official year with the copy it replaces (rows, distinct establishments, death, case and hours totals) and writes `reports/official_vs_copy.json`. Counts only. 2023 will differ, because the copy stopped in March 2024; the opening paragraph of FINDINGS.md lists every year that differs.
 5. Moves the copies to `data/raw/ita_summary/third_party_copies/`. Nothing is deleted.
 6. Rewrites `data/raw/SOURCES.json` as official, keeping the DOL entries; the old file stays as `SOURCES.previous.json`. With no third-party file declared, the data notice drops out of every output by itself.
 7. Runs `load`, `build` (about 11 minutes on 4 cores: it links 1.8 million inspections), `sanity`, `train` (about a minute) and `falsify` (about 2 minutes).
+8. Rewrites every committed document from the new results: `validate`, `broker-docs` (the broker one-pager, validation evidence and sample report), each region summary in `reports/regions/`, and `findings` (FINDINGS.md and the README's status line and results; the verdicts, like "is it just size?", are computed from the numbers too).
 
 Add `--refresh-dol` to download fresh enforcement files from data.dol.gov as well (adds the DOL downloads and a `load-enforcement` step), or `--no-train` to stop after step 6.
 
-Then:
-
-1. With 2016 to 2024 loaded the test year moves to 2023 (predicting 2024), so the headline numbers change. `pytest tests/test_docs.py` fails until FINDINGS.md and the README's results quote the new `reports/*.json` values; edit the numbers it names, and add a line on anything `official_vs_copy.json` shows.
-2. Update the README status line and the FINDINGS.md opening paragraph, which still say the files are copies.
-3. Optional: `nextrecordable synthetic-baseline` refreshes the comparison run in METRICS.md (about a minute).
-4. `nextrecordable validate`, then `nextrecordable broker-docs`, so the broker one-pager, validation evidence and sample report carry the new numbers (`pytest tests/test_broker.py` fails until they do).
-5. Commit `reports/` (including `validation.json`), `docs/broker/` and the edited docs. Never commit `data/` (it is gitignored).
+`nextrecordable push-official` then refuses unless `reports/metrics.json` says every input is official and `tests/test_docs.py`, `tests/test_findings.py` and `tests/test_broker.py` pass. If both hold, it creates `official-osha-data-<date>`, commits only `reports/`, `docs/broker/`, FINDINGS.md and README.md, and pushes. `data/` is gitignored and never staged. With 2016 to 2024 loaded the test year moves to 2023 (predicting 2024), so expect every headline number to change. What is left after that is a read of the new FINDINGS.md before merging, and this file's status line.
 
 ## The same steps by hand
 
-`nextrecordable download summary`, move `data/raw/ita_summary/ita_summary_20*.csv` aside, write `data/raw/SOURCES.json` with `"kind": "official"` and one entry per downloaded zip (format in `provenance.py`; the build hashes each file), then `nextrecordable load`, `build`, `sanity`, `train` and `falsify`.
+`nextrecordable download summary`, move `data/raw/ita_summary/ita_summary_20*.csv` aside, write `data/raw/SOURCES.json` with `"kind": "official"` and one entry per downloaded zip (format in `provenance.py`; the build hashes each file), then `nextrecordable load`, `build`, `sanity`, `train`, `falsify`, `validate`, `broker-docs` and `findings`.
 
 ## Enforcement files, if they need refreshing
 
