@@ -19,6 +19,13 @@ RISE_FACTOR = 1.25
 HOURS_SHIFT = 0.25
 SEVERE_SHARE = 0.6
 SST_HIGH_SHARE = 0.90
+# Pennsylvania Department of Labor & Industry, State-Certified Workplace Safety Committee program
+# (pa.gov program page and FAQ): a 5% workers' compensation premium discount, renewed each policy year.
+PA_SAFETY_COMMITTEE = (
+    "Pennsylvania gives a 5% workers' compensation premium discount to employers with a workplace safety "
+    "committee certified by the Department of Labor & Industry; certification covers one policy year and is "
+    "renewed each year."
+)
 
 
 def _f(v: Any) -> float | None:
@@ -109,6 +116,11 @@ def topics(risk: dict[str, Any], sst_report: dict[str, Any] | None, *, newest_ye
         out.append({"kind": "strength", "finding": (
             f"Expected case rate {_r(risk.get('expected_tcr_next'))}, {band} in {risk.get('peer_group')}."),
             "question": "Which practices keep it there? Written evidence of them strengthens the submission."})
+
+    if (risk.get("state") or "").upper() == "PA":
+        out.append({"kind": "pa_safety_committee", "finding": PA_SAFETY_COMMITTEE,
+                    "question": "Does the site have a certified safety committee, and is its certification current "
+                                "for the coming policy year?"})
 
     if risk.get("confidence") == "low":
         out.append({"kind": "thin_record", "finding": risk.get("confidence_note") or "Short filing record.",

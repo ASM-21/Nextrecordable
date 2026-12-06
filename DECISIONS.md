@@ -71,3 +71,9 @@ Judgment calls made while taking nextrecordable to real data (November 2026), ne
 38. **Renewal topics describe, never predict.** Each topic cites the filing or inspection record it rests on and ends in a question for the insured. A test bans wording that predicts an inspection or a loss, the same rule the SST report follows.
 39. **One pull request for the four broker features.** The working branch is fixed for this work, so the book export, explanations, renewal prep and change report land as one commit each in one PR rather than four PRs.
 
+## Renewal calendar (December 2026)
+
+40. **Renewal dates come from the broker's own upload.** Producers work a book by x-date, and the incumbents they already pay for (x-date and prospecting tools) sell exactly that. This tool has no policy data and should not try to; an optional `renewal_date` column lets the book summary list accounts renewing in the next 120 days next to their expected cases. A date already past rolls forward a year, because policies renew annually and brokers often paste last term's dates. Unreadable dates are counted, never guessed. Books are still never stored.
+41. **Pennsylvania safety committee topic.** Every Pennsylvania account's renewal sheet asks whether the site has a certified workplace safety committee, because the state gives a 5% premium discount for one and certification is renewed every year. It is a question, not a finding about the site: certification status is not in the OSHA data.
+42. **Band order follows the model's bands.** The book PDF listed "similar to peers" last because its display order still used an older label. The order now comes from `RISK_BANDS`, so a renamed band cannot fall out of place again.
+

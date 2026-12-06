@@ -29,6 +29,7 @@ import math
 from datetime import UTC, date, datetime
 from typing import Any
 
+from .models.baseline import RISK_BANDS
 from .report import _clean, _table_exists
 
 STAMP_PREFIX = "# data_stamp: "
@@ -44,10 +45,16 @@ EXPORT_COLUMNS = (
     "expected_tcr_next", "expected_cases_next", "experience_rated_tcr_next", "p_any_next",
     "peer_pctile", "peer_group", "risk_band",
     "enf_inspections_2y", "enf_citations_2y", "enf_initial_penalty_2y", "filing_note",
+    "renewal_date", "days_to_renewal",
 )
 
 VISIT_LIST = 15
 RISING_FACTOR = 1.25
+# Brokers start renewal work 60 to 120 days out; the book lists accounts renewing inside this window.
+RENEWAL_WINDOW_DAYS = 120
+RENEWAL_DATE_FORMATS = ("%Y-%m-%d", "%m/%d/%Y", "%m/%d/%y", "%m-%d-%Y", "%Y/%m/%d")
+# Band order for display, low to high, taken from the model so a renamed band cannot drop to the end.
+BAND_ORDER = [label for _, label in RISK_BANDS] + ["no score"]
 
 
 def _today(today: date | None) -> date:
@@ -106,6 +113,53 @@ def warnings_for(data_notice: str | None, fresh: dict[str, Any]) -> list[str]:
     return [w for w in (data_notice, fresh.get("note")) if w]
 
 
+# ------------------------------------------------------------- renewal dates
+
+def parse_renewal_date(text: Any) -> date | None:
+    """A policy renewal (expiration) date as brokers write it: 2027-03-01, 3/1/2027 or 3/1/27."""
+    t = str(text or "").strip()
+    if not t:
+        return None
+    for fmt in RENEWAL_DATE_FORMATS:
+        try:
+            return datetime.strptime(t, fmt).date()
+        except ValueError:
+            continue
+    return None
+
+
+def next_renewal(d: date, today: date) -> date:
+    """Policies renew every year, so a date already past means the same day next year (or the year after)."""
+    while d < today:
+        try:
+            d = d.replace(year=d.year + 1)
+        except ValueError:  # February 29 in a year without one
+            d = d.replace(year=d.year + 1, day=28)
+    return d
+
+
+def attach_renewals(results: list[dict[str, Any]], unmatched: list[dict[str, Any]], rows: list[dict[str, str]],
+                    *, today: date | None = None) -> int:
+    """Copy each uploaded row's renewal date onto its scored (or unmatched) row.
+
+    `input_row` is the 1-based row of the upload. Adds `renewal_date` (the next one, ISO) and
+    `days_to_renewal`, both None when the row has no readable date. Returns how many rows had a date
+    that could not be read, so the caller can say so.
+    """
+    now = _today(today)
+    unreadable = 0
+    for r in [*results, *unmatched]:
+        i = int(r.get("input_row") or 0)
+        raw = rows[i - 1].get("renewal_date") if 0 < i <= len(rows) else None
+        d = parse_renewal_date(raw)
+        if raw and d is None:
+            unreadable += 1
+        d = next_renewal(d, now) if d else None
+        r["renewal_date"] = d.isoformat() if d else None
+        r["days_to_renewal"] = (d - now).days if d else None
+    return unreadable
+
+
 # ------------------------------------------------------------------ summary
 
 def _num(v: Any) -> float | None:
@@ -145,6 +199,9 @@ def summarize(results: list[dict[str, Any]], unmatched: list[dict[str, Any]], *,
     inspected = sorted((r for r in results if (_num(r.get("enf_inspections_2y")) or 0) > 0),
                        key=lambda r: -(_num(r.get("enf_initial_penalty_2y")) or 0))
     stale = [r for r in results if filing_note(r.get("latest_year"), newest_year)]
+    dated = [r for r in results if _num(r.get("days_to_renewal")) is not None]
+    soon = sorted((r for r in dated if _num(r["days_to_renewal"]) <= RENEWAL_WINDOW_DAYS),
+                  key=lambda r: (_num(r["days_to_renewal"]), -(_num(r.get("expected_cases_next")) or 0.0)))
     ambiguous = sum(1 for u in unmatched if u.get("reason") == "ambiguous")
     return {
         "n_input_rows": n_input_rows,
@@ -161,6 +218,10 @@ def summarize(results: list[dict[str, Any]], unmatched: list[dict[str, Any]], *,
         "inspected_2y": [brief(r) for r in inspected[:VISIT_LIST]],
         "n_inspected_2y": len(inspected),
         "n_older_filing": len(stale),
+        "renewal_window_days": RENEWAL_WINDOW_DAYS,
+        "n_with_renewal_date": len(dated),
+        "renewing_soon": [brief(r) for r in soon[:VISIT_LIST]],
+        "n_renewing_soon": len(soon),
         "level_note": ("Expected cases rank accounts; on the holdout year their total ran above the cases later "
                        "reported, so use the total to compare and prioritize, not as a loss pick."),
     }
@@ -324,6 +385,13 @@ def changes_csv(report: dict[str, Any], *, warnings: list[str]) -> str:
 
 # ---------------------------------------------------------------------- PDF
 
+def _clip(text: str, limit: int) -> str:
+    """Shorten to `limit` characters at a word boundary, marking the cut."""
+    if len(text) <= limit:
+        return text
+    return text[: limit - 3].rsplit(" ", 1)[0].rstrip(",;:") + "..."
+
+
 def render_pdf(summary: dict[str, Any], *, warnings: list[str], stamp: dict[str, Any],
                caveats: list[str], compress: bool = True) -> bytes:
     """Book-of-business summary PDF: concentration, visit list, rising rates, inspections."""
@@ -386,8 +454,7 @@ def render_pdf(summary: dict[str, Any], *, warnings: list[str], stamp: dict[str,
     story.append(Paragraph(esc(s["level_note"]), small))
 
     story.append(Paragraph("Where the book sits against industry peers", h2))
-    order = ["much lower than peers", "lower than peers", "typical for peers", "higher than peers",
-             "much higher than peers", "no score"]
+    order = BAND_ORDER
     bands = s.get("risk_bands") or {}
     rows = [["Risk band (expected rate vs same-industry filers)", "Accounts"]]
     rows += [[b.capitalize(), f"{bands[b]:,}"] for b in [*order, *sorted(set(bands) - set(order))] if b in bands]
@@ -401,6 +468,18 @@ def render_pdf(summary: dict[str, Any], *, warnings: list[str], stamp: dict[str,
               num(r.get("expected_cases_next")), Paragraph(esc(r.get("risk_band") or ""), cell)]
              for r in s["visit_first"]]
     story.append(table(rows, [2.5 * inch, 0.6 * inch, 0.75 * inch, 0.85 * inch, 0.9 * inch, 1.2 * inch]))
+
+    if s.get("renewing_soon"):
+        window = s.get("renewal_window_days", RENEWAL_WINDOW_DAYS)
+        story.append(Paragraph(f"Renewing in the next {window} days", h2))
+        story.append(Paragraph(
+            f"{s['n_renewing_soon']:,} of the {s['n_with_renewal_date']:,} matched accounts with a renewal date renew "
+            f"within {window} days, soonest first. A renewal sheet for each lists what to ask about.", small))
+        rows = [["Account", "Renews", "Days", "Expected rate", "Expected cases", "Band"]]
+        rows += [[name(r), esc(r.get("renewal_date") or ""), num(r.get("days_to_renewal"), 0),
+                  num(r.get("expected_tcr_next")), num(r.get("expected_cases_next")),
+                  Paragraph(esc(r.get("risk_band") or ""), cell)] for r in s["renewing_soon"]]
+        story.append(table(rows, [2.5 * inch, 0.8 * inch, 0.5 * inch, 0.85 * inch, 0.9 * inch, 1.2 * inch]))
 
     if s["rising"]:
         story.append(Paragraph("Rising: case rate up 25% or more on the prior filing, and above the industry median", h2))
@@ -423,7 +502,7 @@ def render_pdf(summary: dict[str, Any], *, warnings: list[str], stamp: dict[str,
     story.append(Paragraph("Independent analysis of public OSHA and Department of Labor data. Not affiliated with, "
                            "endorsed by, or produced on behalf of OSHA or the U.S. Department of Labor. Not legal "
                            "advice. Do not republish scores about named establishments without legal review.", small))
-    footer_text = " ".join(warnings)[:150]
+    footer_text = _clip(" ".join(warnings), 150)
 
     def footer(canvas, doc):
         canvas.saveState()
