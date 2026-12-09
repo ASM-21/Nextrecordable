@@ -125,3 +125,28 @@ def test_single_reports_carry_staleness(client, world, monkeypatch):
     assert body["stale_notice"].startswith("STALE DATA")
     raw = render_pdf({**body, "filing_note": book.filing_note(newest - 2, newest)}, compress=False)
     assert b"STALE DATA" in raw and b"latest filing is" in raw
+
+
+def test_book_upload_reads_renewal_dates(client, world):
+    from datetime import UTC, datetime, timedelta
+
+    soon = (datetime.now(UTC).date() + timedelta(days=30)).isoformat()
+    dates = [soon, "not a date", "", "1/2/2000", "2099-06-30"]
+    lines = ["Insured,ST,Zip,Expiration Date"] + [
+        f'"{e["establishment_name"]}",{e["state"]},{e["zip_code"]},{d}' for e, d in zip(world["estabs"][:5], dates, strict=True)]
+    upload = "\n".join(lines).encode()
+    r = client.post("/score-batch", files={"file": ("book.csv", io.BytesIO(upload), "text/csv")})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["summary"]["status_counts"].get("unreadable_renewal_date") == 1
+    by_row = {x["input_row"]: x for x in body["results"]}
+    assert by_row, "the synthetic book should match"
+    if 1 in by_row:
+        assert by_row[1]["renewal_date"] == soon and by_row[1]["days_to_renewal"] == 30
+        assert body["book"]["n_renewing_soon"] >= 1
+    if 4 in by_row:  # a past date rolls forward to the next January 2
+        assert by_row[4]["renewal_date"].endswith("-01-02") and by_row[4]["days_to_renewal"] >= 0
+    csv_text = client.post("/score-batch?format=csv",
+                           files={"file": ("book.csv", io.BytesIO(upload), "text/csv")}).text
+    header = next(line for line in csv_text.splitlines() if line.startswith("input_row,"))
+    assert header.endswith(",renewal_date,days_to_renewal")

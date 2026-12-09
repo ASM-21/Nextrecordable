@@ -81,6 +81,9 @@ COLUMN_ALIASES: dict[str, str] = {
     "street_address": "street_address", "address": "street_address", "street": "street_address",
     "address_1": "street_address", "address1": "street_address",
     "city": "city",
+    "renewal_date": "renewal_date", "renewal": "renewal_date", "x_date": "renewal_date", "xdate": "renewal_date",
+    "expiration_date": "renewal_date", "expiration": "renewal_date", "exp_date": "renewal_date",
+    "policy_expiration": "renewal_date", "policy_expiration_date": "renewal_date",
 }
 REQUIRED_COLUMNS = ("name", "state", "zip_code")
 
@@ -116,7 +119,7 @@ def parse_upload(data: bytes) -> list[dict[str, str]]:
         raise HTTPException(
             status_code=400,
             detail=(f"CSV missing required column(s): {missing}. Required: name, state, "
-                    "zip_code (zip and company also work). Optional: street_address, city."),
+                    "zip_code (zip and company also work). Optional: street_address, city, renewal_date."),
         )
     rows = []
     for i, rec in enumerate(reader, start=1):
@@ -404,6 +407,9 @@ def create_app(
             for m in matches[matches["status"] != "matched"].to_dict("records")
         ]
         counts = {k: int(v) for k, v in matches["status"].value_counts().to_dict().items()}
+        unreadable = book.attach_renewals(results, unmatched, rows)
+        if unreadable:
+            counts["unreadable_renewal_date"] = unreadable
         return results, unmatched, counts
 
     @app.post("/score-batch")
