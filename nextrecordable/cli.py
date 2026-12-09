@@ -294,12 +294,15 @@ def demo_pack(
     employees_min: Annotated[int, typer.Option(help="Smallest site")] = 50,
     employees_max: Annotated[int, typer.Option(help="Largest site")] = 500,
     out: Annotated[Path | None, typer.Option(help="Folder (default reports/examples/demo-<date>)")] = None,
+    book_size: Annotated[int, typer.Option(help="Accounts in the sample book from the territory (0 skips it)")] = 40,
 ):
-    """Risk and SST PDFs for real establishments, one per risk band, for a meeting (gitignored, not for sending)."""
+    """Risk and SST PDFs for real establishments, one per risk band, plus a sample book of the territory scored
+    the way an upload is (ranked spreadsheet, book summary, renewal sheets). For a meeting: gitignored, not for
+    sending."""
     from datetime import date
 
     from . import sst
-    from .demo import pick_sites, write_pack
+    from .demo import book_index_lines, pick_book, pick_sites, write_book, write_pack
     from .models.baseline import load_model
     from .report import ensure_scores
 
@@ -322,7 +325,13 @@ def demo_pack(
                 raise typer.Exit(1)
             keys = [s["estab_key"] for s in sites]
         index = write_pack(con, result, keys, out)
-    console.print(f"[green]{index}[/green] ({len(keys)} establishments). Internal: names real establishments.")
+        book_keys = (pick_book(con, state=state, zip3=zip3, size=book_size, panel_table=result.panel_table)
+                     if state and zip3 and book_size > 0 else [])
+        if book_keys:
+            book_out = write_book(con, result, book_keys, out)
+            index.write_text(index.read_text() + "\n".join(book_index_lines(book_out)))
+    console.print(f"[green]{index}[/green] ({len(keys)} establishments"
+                  f"{f', sample book of {len(book_keys)}' if book_keys else ''}). Internal: names real establishments.")
 
 
 @app.command("region-summary")

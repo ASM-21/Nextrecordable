@@ -7,6 +7,11 @@ employees and at least three years of filings), one from each risk band, and
 writes for each the injury risk PDF, the SST exposure PDF and the JSON behind
 them, plus an index. `--key` picks specific establishments instead.
 
+It also scores a sample book: up to 40 recent filers in the same territory,
+picked the same blind way, written as the ranked spreadsheet, the book summary
+PDF and renewal sheets for the three accounts with the most expected cases.
+That is what a broker gets from an upload, shown on their own territory.
+
 Output goes to reports/examples/, which is gitignored: the files name real
 establishments, and scores about named employers are not republished without
 legal review (DECISIONS.md, item 16). The pack is for showing a broker what
@@ -27,6 +32,10 @@ INTERNAL_HEADER = (
     "INTERNAL. These files name real establishments, from OSHA's public injury data. Show them in a meeting; "
     "do not send, post or republish them without legal review."
 )
+
+
+BOOK_SIZE = 40
+RENEWAL_SHEETS = 3
 
 
 def _slug(text: str, n: int = 40) -> str:
@@ -127,3 +136,128 @@ def write_pack(con, result, keys: list[str], out_dir: Path, *, panel_table: str 
     index = out_dir / "index.md"
     index.write_text("\n".join(lines))
     return index
+
+
+def pick_book(
+    con,
+    *,
+    state: str,
+    zip3: list[str],
+    naics2: list[str] | None = None,
+    employees_min: int = 20,
+    employees_max: int | None = None,
+    size: int = BOOK_SIZE,
+    panel_table: str = "ita_panel",
+    scores_table: str = "estab_scores",
+) -> list[str]:
+    """Keys of up to `size` scored recent filers in the territory, ordered by a hash of the key.
+
+    Like a real book it mixes sizes, industries and bands, and it is not chosen by score.
+    """
+    params: list[Any] = [state.upper(), [z[:3] for z in zip3]]
+    naics_sql = ""
+    if naics2:
+        naics_sql = "AND p.naics_2 IN (SELECT unnest(?))"
+        params.append(list(naics2))
+    emp_sql = f"AND p.employees >= {int(employees_min)}"
+    if employees_max is not None:
+        emp_sql += f" AND p.employees <= {int(employees_max)}"
+    rows = con.execute(
+        f"""
+        WITH latest AS (
+            SELECT * FROM {panel_table}
+            QUALIFY ROW_NUMBER() OVER (PARTITION BY estab_key ORDER BY year DESC) = 1
+        )
+        SELECT p.estab_key
+        FROM latest p
+        JOIN {scores_table} s USING (estab_key)
+        WHERE p.state = ? AND substr(p.zip5, 1, 3) IN (SELECT unnest(?)) {naics_sql} {emp_sql}
+          AND p.year >= (SELECT max(year) FROM {panel_table}) - 1
+          AND s.expected_tcr_next IS NOT NULL
+        ORDER BY md5(p.estab_key)
+        LIMIT {max(int(size), 0)}
+        """,
+        params,
+    ).fetchall()
+    return [r[0] for r in rows]
+
+
+def _tree(value: Any) -> Any:
+    from .report import _clean
+
+    if isinstance(value, dict):
+        return {k: _tree(v) for k, v in value.items()}
+    if isinstance(value, list | tuple):
+        return [_tree(v) for v in value]
+    return _clean(value)
+
+
+def write_book(con, result, keys: list[str], out_dir: Path, *, panel_table: str | None = None,
+               scores_table: str = "estab_scores", today: date | None = None,
+               renewal_sheets: int = RENEWAL_SHEETS) -> dict[str, Any]:
+    """Score `keys` as a book and write what an upload returns: ranked CSV, book summary PDF and JSON,
+    and renewal sheets for the accounts with the most expected cases. Returns the summary and file names.
+    """
+    from . import book, provenance, renewal, sst
+    from .report import STANDARD_CAVEATS, risk_report, score_keys
+
+    panel = panel_table or result.panel_table
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    notice = provenance.notice(con)
+    fresh = book.freshness(con, panel, today=today)
+    stamp = book.data_stamp(con, panel, result, provenance.summary(con)["kind"], today=today)
+    warnings = [INTERNAL_HEADER, *book.warnings_for(notice, fresh)]
+    newest = fresh["newest_filing_year"]
+
+    by_key = {r["estab_key"]: _tree(r) for r in
+              score_keys(con, keys, panel_table=panel, scores_table=scores_table).to_dict("records")}
+    results = []
+    for i, key in enumerate(keys, start=1):
+        r = by_key.get(key)
+        if r is None:
+            continue
+        results.append({"input_row": i, "input_name": r.get("establishment_name"), "match_probability": None, **r})
+    results.sort(key=lambda r: (r["expected_tcr_next"] is None, -(r["expected_tcr_next"] or 0.0),
+                                -(r["p_any_next"] or 0.0)))
+    book.attach_renewals(results, [], [{} for _ in keys], today=today)  # a sample has no renewal dates
+    summary = book.summarize(results, [], n_input_rows=len(keys), newest_year=newest)
+
+    files = {"csv": "book-ranked.csv", "pdf": "book-summary.pdf", "json": "book-summary.json", "renewal": []}
+    (out_dir / files["csv"]).write_text(book.to_csv(results, [], warnings=warnings, stamp=stamp, newest_year=newest))
+    (out_dir / files["pdf"]).write_bytes(book.render_pdf(summary, warnings=warnings, stamp=stamp,
+                                                         caveats=STANDARD_CAVEATS))
+    (out_dir / files["json"]).write_text(json.dumps({"warnings": warnings, "data_stamp": stamp, "book": summary},
+                                                    indent=2, default=str))
+
+    top = sorted((r for r in results if r.get("expected_cases_next") is not None),
+                 key=lambda r: -r["expected_cases_next"])[:max(renewal_sheets, 0)]
+    for r in top:
+        risk = _tree(risk_report(con, r["estab_key"], result, panel_table=panel, scores_table=scores_table))
+        if risk.get("error"):
+            continue
+        risk.update(data_notice=notice, freshness=fresh, stale_notice=fresh["note"],
+                    filing_note=book.filing_note(risk.get("latest_year"), newest))
+        prep = renewal.renewal_prep(risk, _tree(sst.sst_exposure(con, r["estab_key"], panel_table=panel)),
+                                    newest_year=newest)
+        prep["data_notice"] = notice
+        name = f"renewal-{_slug(r.get('establishment_name'))}-{r['estab_key'][:8]}.pdf"
+        (out_dir / name).write_bytes(renewal.render_pdf(prep))
+        files["renewal"].append(name)
+    return {"summary": summary, "files": files, "n_scored": len(results)}
+
+
+def book_index_lines(book_out: dict[str, Any]) -> list[str]:
+    """The index section for the sample book."""
+    s, f = book_out["summary"], book_out["files"]
+    share = s.get("top10_share_of_expected_cases")
+    lines = ["", "## Sample book", "",
+             f"{book_out['n_scored']} recent filers in the territory, picked blind to score, scored the way an "
+             "upload is. No renewal dates: a real book adds them as a `renewal_date` column.", "",
+             f"- `{f['csv']}`: the ranked spreadsheet.",
+             f"- `{f['pdf']}` (and `{f['json']}`): the book summary."]
+    if share is not None:
+        lines.append(f"- The ten accounts with the most expected cases carry {round(100 * share)}% of the book's "
+                     "expected cases.")
+    lines += [f"- `{name}`: renewal sheet." for name in f["renewal"]]
+    return [*lines, ""]

@@ -98,6 +98,33 @@ def test_demo_pack_picks_one_site_per_band_and_writes_pdfs(world, tmp_path):
     assert len(list(tmp_path.glob("*-risk.pdf"))) == len(list(tmp_path.glob("*-sst.pdf"))) == min(2, len(sites))
 
 
+def test_demo_pack_sample_book_writes_what_an_upload_returns(world, tmp_path):
+    from nextrecordable import demo
+    from nextrecordable.report import ensure_scores
+
+    con, result = world["con"], world["result"]
+    ensure_scores(con, result)
+    state, z3 = con.execute(
+        """SELECT state, substr(zip5, 1, 3) FROM ita_panel WHERE year = 2024
+           GROUP BY 1, 2 ORDER BY COUNT(*) DESC LIMIT 1""").fetchone()
+    keys = demo.pick_book(con, state=state, zip3=[z3], employees_min=1, size=12)
+    assert keys and len(keys) <= 12 and len(set(keys)) == len(keys)
+    assert keys == demo.pick_book(con, state=state, zip3=[z3], employees_min=1, size=12)   # repeatable
+    assert demo.pick_book(con, state=state, zip3=[z3], employees_min=1, size=0) == []
+
+    out = demo.write_book(con, result, keys, tmp_path, renewal_sheets=2)
+    assert out["n_scored"] == len(keys)
+    text = (tmp_path / "book-ranked.csv").read_text()
+    assert demo.INTERNAL_HEADER in text and "renewal_date" in text
+    assert (tmp_path / "book-summary.pdf").read_bytes()[:4] == b"%PDF"
+    assert out["summary"]["n_with_renewal_date"] == 0
+    assert len(out["files"]["renewal"]) == min(2, len(keys))
+    for name in out["files"]["renewal"]:
+        assert (tmp_path / name).read_bytes()[:4] == b"%PDF"
+    lines = "\n".join(demo.book_index_lines(out))
+    assert "book-summary.pdf" in lines and "renewal sheet" in lines
+
+
 def test_demo_pack_default_folder_is_gitignored():
     import shutil
     import subprocess
