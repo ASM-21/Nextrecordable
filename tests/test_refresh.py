@@ -179,3 +179,24 @@ def test_forced_download_replaces_an_existing_file(tmp_path, monkeypatch):
     download.download_file("https://example.invalid/x.zip", dest, force=True)
     assert dest.read_bytes() == b"new"
     assert calls == [dest]
+
+
+def test_preflight_stops_on_low_disk_and_warns_on_low_memory(tmp_path):
+    """An hour-long refresh that fills the disk halfway leaves a half-written database; stop before starting."""
+    with pytest.raises(refresh.RefreshError, match="GB free"):
+        refresh.preflight(tmp_path, free_disk_gb=lambda _: 4.0, memory_gb=lambda: 32.0)
+    with pytest.raises(refresh.RefreshError):          # the DOL files need more room
+        refresh.preflight(tmp_path, refresh_dol=True, free_disk_gb=lambda _: 12.0, memory_gb=lambda: 32.0)
+    assert refresh.preflight(tmp_path, free_disk_gb=lambda _: 50.0, memory_gb=lambda: 32.0) == []
+    (warn,) = refresh.preflight(tmp_path, free_disk_gb=lambda _: 50.0, memory_gb=lambda: 8.0)
+    assert "8.0 GB of memory" in warn
+    assert refresh.preflight(tmp_path, train=False, free_disk_gb=lambda _: 50.0, memory_gb=lambda: 8.0) == []
+    assert refresh.preflight(tmp_path, free_disk_gb=lambda _: 50.0, memory_gb=lambda: None) == []
+
+
+def test_preflight_reads_a_data_dir_that_does_not_exist_yet(tmp_path):
+    seen = []
+    refresh.preflight(tmp_path / "new" / "data", free_disk_gb=lambda d: seen.append(d) or 50.0,
+                      memory_gb=lambda: 32.0)
+    assert seen == [tmp_path]
+    assert refresh.total_memory_gb() is None or refresh.total_memory_gb() > 0

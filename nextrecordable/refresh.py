@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -99,6 +100,73 @@ def snapshot_label(url: str, downloaded: dt.date) -> str:
         month, day, year = (int(g) for g in m.groups())
         return f"through {year:04d}-{month:02d}-{day:02d}"
     return f"as published; downloaded {downloaded.isoformat()}"
+
+
+# What a full refresh needs on the machine it runs on (build peaked near 11 GB of
+# memory; the database is 2.3 GB, the ITA zips and their extracts a few GB more,
+# the DOL enforcement files 3.7 GB more when --refresh-dol is given).
+MIN_FREE_DISK_GB = 10.0
+MIN_FREE_DISK_GB_WITH_DOL = 15.0
+MIN_MEMORY_GB = 12.0
+
+
+def total_memory_gb() -> float | None:
+    """Installed memory in GB, or None where it cannot be read without extra packages."""
+    try:
+        return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 1e9
+    except (AttributeError, ValueError, OSError):
+        pass
+    if sys.platform == "win32":
+        import ctypes
+
+        class MemoryStatus(ctypes.Structure):
+            _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong),
+                        ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong),
+                        ("ullTotalPageFile", ctypes.c_ulonglong), ("ullAvailPageFile", ctypes.c_ulonglong),
+                        ("ullTotalVirtual", ctypes.c_ulonglong), ("ullAvailVirtual", ctypes.c_ulonglong),
+                        ("ullAvailExtendedVirtual", ctypes.c_ulonglong)]
+
+        stat = MemoryStatus()
+        stat.dwLength = ctypes.sizeof(MemoryStatus)
+        if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(stat)):  # type: ignore[attr-defined]
+            return stat.ullTotalPhys / 1e9
+    return None
+
+
+def preflight(
+    data_dir: Path,
+    *,
+    refresh_dol: bool = False,
+    train: bool = True,
+    free_disk_gb: Callable[[Path], float] | None = None,
+    memory_gb: Callable[[], float | None] | None = None,
+) -> list[str]:
+    """Check the machine before an hour-long run. Returns warnings; raises RefreshError when disk is short.
+
+    Running out of disk halfway through the build costs the hour and can leave a
+    half-written database, so too little free space stops the run before the
+    first download. Too little memory only warns: training may still finish, slowly.
+    """
+    data_dir = Path(data_dir)
+    probe = data_dir
+    while not probe.exists() and probe != probe.parent:
+        probe = probe.parent
+    free = (free_disk_gb or (lambda d: shutil.disk_usage(d).free / 1e9))(probe)
+    need = MIN_FREE_DISK_GB_WITH_DOL if refresh_dol else MIN_FREE_DISK_GB
+    if free < need:
+        raise RefreshError(
+            f"Only {free:.1f} GB free on the disk holding {data_dir}; the refresh needs about {need:.0f} GB. "
+            "Free some space (old files in data/raw/ita_summary/third_party_copies/ can go once a refresh "
+            "has finished), or pass --skip-checks to run anyway."
+        )
+    warnings = []
+    mem = (memory_gb or total_memory_gb)()
+    if train and mem is not None and mem < MIN_MEMORY_GB:
+        warnings.append(
+            f"This machine has {mem:.1f} GB of memory; training peaked near 11 GB. Close other programs, "
+            "or run with --no-train first and train on a larger machine."
+        )
+    return warnings
 
 
 def check_urls(urls: dict[str, str], *, head: Callable[[str], int] | None = None) -> dict[str, Any]:

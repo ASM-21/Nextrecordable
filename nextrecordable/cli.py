@@ -191,14 +191,18 @@ def refresh_official(
     year: Annotated[list[int] | None, typer.Option("--year", "-y", help="Year(s); default all configured")] = None,
     refresh_dol: Annotated[bool, typer.Option("--refresh-dol", help="Also re-download the DOL enforcement files")] = False,
     no_train: Annotated[bool, typer.Option("--no-train", help="Download, check and declare only")] = False,
+    skip_checks: Annotated[bool, typer.Option("--skip-checks", help="Skip the disk and memory check")] = False,
 ):
     """Replace third-party ITA copies with osha.gov's files, declare them official, retrain (DATA-GAPS.md)."""
     import subprocess
 
-    from .refresh import RefreshError
+    from .refresh import RefreshError, preflight
     from .refresh import run as run_refresh
 
     try:
+        if not skip_checks:
+            for warning in preflight(STATE["db"].parent, refresh_dol=refresh_dol, train=not no_train):
+                console.print(f"[yellow]{warning}[/yellow]")
         run_refresh(year, refresh_dol=refresh_dol, train=not no_train, db_path=STATE["db"], log=console.print)
     except RefreshError as exc:
         console.print(f"[red]{exc}[/red]")
