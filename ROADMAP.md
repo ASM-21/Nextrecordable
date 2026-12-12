@@ -11,7 +11,7 @@
 - A successor SST directive (CPL 02-01-067 runs to about May 2027): add its data file when issued.
 - A rate model that beats experience rating on the holdout year, or drop the boosted model entirely.
 - DOL `osha_accident` features (already downloaded, not used).
-- Self-serve key reissue and a customer portal link from `/account`.
+- A Stripe customer portal link from `/account` (key reissue is already self-serve: `/account/recover`).
 - Broker features on official data: re-run the renewal and change reports once the osha.gov files are loaded, and regenerate the sample report.
 - A change-report PDF for a quarterly book review, once a broker asks for one.
 

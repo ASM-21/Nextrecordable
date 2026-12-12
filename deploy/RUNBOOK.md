@@ -21,7 +21,7 @@ cd deploy && docker compose --env-file .env up -d --build
 
 Then check `https://<domain>/health` (should show `"status": "ok"`), `/pricing` and the lookup page.
 
-9. **Stripe in test mode.** Create Payment Links for Pro and Team (recurring monthly). Put each link URL in `NEXTRECORDABLE_PAYMENT_LINK_PRO` / `_TEAM`, and map each link id (`plink_...`) to its tier in `NEXTRECORDABLE_STRIPE_LINK_TIERS`. Add a webhook endpoint `https://<domain>/stripe/webhook` for `checkout.session.completed` and `customer.subscription.deleted`, and put its signing secret in `NEXTRECORDABLE_STRIPE_WEBHOOK_SECRET`. Restart with `docker compose up -d`. Buy Pro with a Stripe test card and confirm a key email appears in `data/outbox/`, then that the key works on `/sst-exposure-pdf`.
+9. **Stripe in test mode.** Create Payment Links for Pro and Team (recurring monthly). Put each link URL in `NEXTRECORDABLE_PAYMENT_LINK_PRO` / `_TEAM`, and map each link id (`plink_...`) to its tier in `NEXTRECORDABLE_STRIPE_LINK_TIERS`. Add a webhook endpoint `https://<domain>/stripe/webhook` for `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed` and `customer.subscription.deleted` (the two async events matter if bank debit is turned on: the key goes out when the money clears, not at checkout), and put its signing secret in `NEXTRECORDABLE_STRIPE_WEBHOOK_SECRET`. Restart with `docker compose up -d`. Buy Pro with a Stripe test card and confirm a key email appears in `data/outbox/`, then that the key works on `/sst-exposure-pdf`.
 10. **$ Email provider.** Pick one with SMTP (Postmark, SES, Resend, Mailgun), verify the sending domain (more DNS records: SPF, DKIM), fill in the `NEXTRECORDABLE_SMTP_*` values, set `NEXTRECORDABLE_MAIL_PROVIDER=smtp`, restart, and repeat the test purchase to a real inbox.
 11. **$ Stripe live mode.** Recreate the Payment Links and the webhook in live mode, replace the four Stripe values in `.env`, restart. Make one real purchase and refund it.
 12. **Tell people.** The MRC pitch and the broker channel.
@@ -47,10 +47,23 @@ git pull && cd deploy && docker compose up -d --build
 **Reissue a lost or leaked key.** Customers can do this themselves: `POST /account/recover` with their email sends a one-hour, single-use link; opening it replaces the key and emails the new one. If that fails (old email address, mail bouncing), on the host:
 
 ```bash
-docker compose exec app python -c "from nextrecordable.accounts import AccountStore; s=AccountStore('/app/data/accounts.sqlite'); print(s._db.execute('select id,email,tier,key_prefix,active from accounts').fetchall())"
+docker compose exec app nextrecordable accounts list
+docker compose exec app nextrecordable accounts reissue <id> --send    # or --print to read it out yourself
 ```
 
-Deactivate the old account (`s.deactivate(id)`), create a new one with the same email, tier and Stripe customer (`s.create(email, tier, stripe_customer=...)`), and send the new key with `nextrecordable.mailer.key_email`.
+The new key keeps the account's tier, usage and Stripe link, and the old key stops working at once.
+
+**Pilots and invoiced customers.** A broker trying the service before Stripe is live, or paying by invoice, gets an account by hand:
+
+```bash
+docker compose exec app nextrecordable accounts issue broker@example.com --tier team --send
+docker compose exec app nextrecordable accounts set-tier <id> pro       # change tier, same key
+docker compose exec app nextrecordable accounts deactivate <id>         # end the pilot; `reactivate` undoes it
+```
+
+`--send` uses the configured mailer (dry-run writes to `data/outbox/`); `--print` shows the key once in the terminal. Only the key's hash is stored, so a key that was not saved has to be reissued.
+
+**Per-client limits behind a proxy.** Free lookups and recovery requests are counted per client address. The app believes `X-Forwarded-For` only from loopback and private addresses, which covers Caddy on the Compose network. If another proxy or load balancer sits in front with a public address, list it in `NEXTRECORDABLE_TRUSTED_PROXIES` (comma-separated addresses or CIDRs), or every request will count against the proxy's address.
 
 ## When something is wrong
 

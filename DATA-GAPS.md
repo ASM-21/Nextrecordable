@@ -27,6 +27,8 @@ nextrecordable push-official
 
 The first does the whole run and rewrites every committed document from the new results; the second commits them to a new branch and pushes it.
 
+Before anything else it checks the machine: under about 10 GB of free disk (15 GB with `--refresh-dol`) it stops before the first download, and under 12 GB of memory it warns (training peaked near 11 GB). `--skip-checks` runs anyway.
+
 It stops at the first failed check, and a rerun keeps finished downloads. In order, it:
 
 1. Checks every 2016 to 2024 URL and stops before downloading anything if one is gone. A 403 on every URL means the network is refusing osha.gov; try another connection. A 404 on one means OSHA renamed it: fix it in `nextrecordable/config.py` from the listing page.

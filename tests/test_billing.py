@@ -72,7 +72,7 @@ def test_signature_verification(tmp_path):
 
 def checkout(eid: str, link: str, email: str = "buyer@example.com", customer: str = "cus_1") -> dict:
     return {"id": eid, "type": "checkout.session.completed", "data": {"object": {
-        "payment_link": link, "customer": customer, "subscription": "sub_1",
+        "payment_link": link, "customer": customer, "subscription": "sub_1", "payment_status": "paid",
         "customer_details": {"email": email}}}}
 
 
@@ -90,7 +90,8 @@ def test_checkout_creates_account_and_emails_key_once(tmp_path):
     # upgrade keeps the key; cancellation drops to free
     up = billing.handle_event(checkout("evt_2", "plink_team"), store, mail, link_tiers=LINKS, base_url="https://x")
     assert up["status"] == "upgraded" and store.verify(key).tier == "team" and len(mail.sent) == 1
-    gone = {"id": "evt_3", "type": "customer.subscription.deleted", "data": {"object": {"customer": "cus_1"}}}
+    gone = {"id": "evt_3", "type": "customer.subscription.deleted",
+            "data": {"object": {"id": "sub_1", "customer": "cus_1"}}}
     assert billing.handle_event(gone, store, mail, link_tiers=LINKS, base_url="x")["status"] == "downgraded"
     assert store.verify(key).tier == "free"
 
@@ -126,6 +127,15 @@ def test_anonymous_lookups_are_capped_per_day(gated):
     client, _, _, body = gated
     codes = [client.post("/score", json=body).status_code for _ in range(ANONYMOUS_DAILY_LOOKUPS + 1)]
     assert codes[:-1] == [200] * ANONYMOUS_DAILY_LOOKUPS and codes[-1] == 429
+
+
+def test_forwarded_header_cannot_reset_the_free_limit(gated):
+    """Before: the left-most X-Forwarded-For entry was the client id, so a new made-up address per
+    request gave unlimited free lookups whenever the app was reached without Caddy in front."""
+    client, _, _, body = gated
+    codes = [client.post("/score", json=body, headers={"X-Forwarded-For": f"203.0.113.{i}"}).status_code
+             for i in range(ANONYMOUS_DAILY_LOOKUPS + 1)]
+    assert codes[-1] == 429
 
 
 def test_pdf_and_batch_need_a_key_on_the_right_tier(gated):
