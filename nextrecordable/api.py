@@ -45,7 +45,7 @@ from __future__ import annotations
 
 import csv
 import io
-import json
+import logging
 import os
 import threading
 from collections import defaultdict
@@ -67,6 +67,9 @@ from .models.baseline import TrainResult, load_model
 from .normalize import state_code, zip5
 from .report import STANDARD_CAVEATS, _clean, _table_exists, ensure_scores, risk_report, score_keys
 from .report import render_pdf as render_risk_pdf
+from .settings import ConfigError, config_check, stripe_link_tiers
+
+log = logging.getLogger("nextrecordable")
 
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024
 MAX_BATCH_ROWS = 5_000
@@ -147,6 +150,15 @@ def create_app(
     keys, quotas and the Stripe webhook are enforced.
     """
     env = dict(os.environ if env is None else env)
+    link_tiers: dict[str, str] = {}
+    if accounts is not None:
+        # Fail at startup, not at the first paid webhook (see settings.py).
+        errors, warnings = config_check(env)
+        for w in warnings:
+            log.warning("config: %s", w)
+        if errors:
+            raise ConfigError("Fix these settings before starting the server:\n- " + "\n- ".join(errors))
+        link_tiers = stripe_link_tiers(env)
     panel = panel_table or model.panel_table
     if not _table_exists(con, directory):
         build_directory(con, panel_table=panel, output=directory)
@@ -620,7 +632,6 @@ def create_app(
                                    env.get("NEXTRECORDABLE_STRIPE_WEBHOOK_SECRET", ""))
         except billing.SignatureError as exc:
             raise HTTPException(status_code=400, detail=f"Bad signature: {exc}") from exc
-        link_tiers = json.loads(env.get("NEXTRECORDABLE_STRIPE_LINK_TIERS", "{}"))
         return billing.handle_event(event, accounts, mailer, link_tiers=link_tiers, base_url=base_url)
 
     return app

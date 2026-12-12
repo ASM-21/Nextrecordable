@@ -13,6 +13,7 @@ Steps marked **$** cost money or change something public, and none have been don
 5. **Copy code and data.** `git clone` the repo on the host, then copy `data/nextrecordable.duckdb` and `data/model/` from the machine that built them into `data/` beside the code (rsync over SSH; the database never goes through git).
 6. **$ DNS.** Add an A record (and AAAA if the host has IPv6) for the chosen name pointing at the host. Wait for it to resolve before step 8, or Caddy's certificate request fails and retries.
 7. **Configure.** `cp deploy/env.example deploy/.env` on the host and fill it in. Leave `NEXTRECORDABLE_MAIL_PROVIDER=dryrun` and the Stripe test values for now.
+   After every change to `.env`, run `docker compose run --rm app nextrecordable check-config` from `deploy/`. Errors (a malformed link map, smtp without a host, Payment Links without a webhook secret) stop the server from starting, so a typo shows up now and not as a paying broker with no key. Warnings list what is still in test mode (dry-run mail, test Payment Links, placeholders); clear them all before step 11.
 8. **Start.**
 
 ```bash
@@ -70,6 +71,7 @@ docker compose exec app nextrecordable accounts deactivate <id>         # end th
 | symptom | look at | likely fix |
 |---|---|---|
 | site down, Caddy log shows ACME errors | DNS for the domain | the A record is missing or points elsewhere |
+| app restarting, log says "Fix these settings before starting the server" | `docker compose logs app` | a setting in `.env` is wrong; the log lists each one. Fix it and run `nextrecordable check-config` before `docker compose up -d` |
 | `/health` 502 from Caddy | `docker compose logs app` | app still loading (about a minute), or `data/` missing or unreadable by uid 10001 |
 | paid customer got no email | `data/outbox/` (dry-run) or provider dashboard; webhook delivery log in Stripe | provider still `dryrun`, or `NEXTRECORDABLE_STRIPE_LINK_TIERS` lacks the link id (the webhook answers `ignored`) |
 | webhook 400 "Bad signature" | Stripe webhook secret | test and live secrets differ; replace and restart |

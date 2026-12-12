@@ -234,3 +234,15 @@ def test_daily_counters_are_pruned():
     counts = {("1.1.1.1", "2026-11-18"): 5, ("1.1.1.1", "2026-11-19"): 2, ("2.2.2.2", "2026-11-17"): 1}
     prune(counts, "2026-11-19")
     assert counts == {("1.1.1.1", "2026-11-19"): 2}
+
+
+def test_bad_billing_settings_stop_the_server_at_startup(world, tmp_path):
+    """A malformed link map used to fail on every paid webhook (a 500, no key sent); now it fails at startup."""
+    from nextrecordable.settings import ConfigError
+
+    env = {"NEXTRECORDABLE_STRIPE_WEBHOOK_SECRET": SECRET, "NEXTRECORDABLE_STRIPE_LINK_TIERS": "{plink_pro: pro}"}
+    with pytest.raises(ConfigError, match="not valid JSON"):
+        create_app(world["con"], world["result"], accounts=AccountStore(tmp_path / "a.sqlite"),
+                   mailer=DryRunMailer(tmp_path / "o"), env=env)
+    # Without accounts (local use, tests) billing settings are not read.
+    create_app(world["con"], world["result"], env=env)
