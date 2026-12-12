@@ -60,6 +60,7 @@ from pydantic import BaseModel, Field
 
 from . import billing, book, provenance, renewal, sst
 from .accounts import Account, AccountStore, QuotaExceeded, load_tiers
+from .clientip import client_address, parse_trusted_proxies
 from .mailer import Mailer, key_email, mailer_from_env, recovery_email
 from .match import build_directory, match_rows, suggestions
 from .models.baseline import TrainResult, load_model
@@ -167,10 +168,11 @@ def create_app(
     mailer = mailer or (mailer_from_env(env) if accounts is not None else None)
     base_url = env.get("NEXTRECORDABLE_BASE_URL", "http://127.0.0.1:8000")
 
+    trusted_proxies = parse_trusted_proxies(env.get("NEXTRECORDABLE_TRUSTED_PROXIES"))
+
     def client_ip(request: Request) -> str:
-        # Behind the bundled Caddy proxy the client address arrives in X-Forwarded-For.
-        fwd = request.headers.get("x-forwarded-for", "")
-        return fwd.split(",")[0].strip() or (request.client.host if request.client else "unknown")
+        return client_address(request.client.host if request.client else None,
+                              request.headers.get("x-forwarded-for", ""), trusted_proxies)
 
     def authorize(request: Request, key: str | None, *, units: int = 1, need: str | None = None) -> Account | None:
         """Check the key and quota for a request. Returns the account, or None when anonymous."""

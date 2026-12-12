@@ -12,6 +12,7 @@
     nextrecordable broker-docs          docs/broker/: one-pager, validation evidence, sample report
     nextrecordable demo-pack --state PA --zip3 180   real-site PDFs for a meeting (gitignored)
     nextrecordable serve
+    nextrecordable accounts list | issue EMAIL --tier pro | reissue ID | set-tier ID TIER | deactivate ID
     nextrecordable explore | query "SQL"
 
 Global options: --db PATH (default data/nextrecordable.duckdb).
@@ -33,6 +34,8 @@ from .load import connect, load_all_summary
 app = typer.Typer(no_args_is_help=True, add_completion=False, help="Establishment injury risk from OSHA data.")
 download_app = typer.Typer(no_args_is_help=True)
 app.add_typer(download_app, name="download", help="Download raw files from OSHA.")
+accounts_app = typer.Typer(no_args_is_help=True)
+app.add_typer(accounts_app, name="accounts", help="Customer accounts and API keys (data/accounts.sqlite).")
 console = Console()
 # The panel looks at most ten years back for "years since last inspection".
 ENFORCEMENT_SINCE_YEAR = 2006
@@ -441,6 +444,147 @@ def query(sql: Annotated[str, typer.Argument(help="SQL to run (read-only)")]):
         console.print(t)
         if len(rows) > 200:
             console.print(f"[dim](first 200 of {len(rows):,} rows)[/dim]")
+
+
+# ---------------------------------------------------------------- accounts
+
+AccountsDb = Annotated[
+    Path | None,
+    typer.Option("--accounts-db", help="Accounts file (default: NEXTRECORDABLE_ACCOUNTS_DB, else accounts.sqlite "
+                 "beside the DuckDB file, the same file the server uses)"),
+]
+Send = Annotated[bool, typer.Option("--send/--print", help="Email the key with the configured mailer, "
+                                    "or print it here once")]
+
+
+def _store(path: Path | None):
+    import os
+
+    from .accounts import AccountStore
+
+    if path is None:
+        path = Path(os.environ.get("NEXTRECORDABLE_ACCOUNTS_DB") or STATE["db"].parent / "accounts.sqlite")
+    return AccountStore(path)
+
+
+def _account(store, account_id: int):
+    acct = store.find(account_id)
+    if acct is None:
+        console.print(f"[red]No account {account_id}.[/red] `nextrecordable accounts list` shows the ids.")
+        raise typer.Exit(1)
+    return acct
+
+
+def _deliver(acct, key: str, send: bool) -> None:
+    """Email the key (the same message a Stripe checkout sends) or print it once."""
+    import os
+
+    from .mailer import key_email, mailer_from_env
+
+    if send:
+        subject, body = key_email(acct.limits["name"], key, os.environ.get("NEXTRECORDABLE_BASE_URL",
+                                                                          "http://127.0.0.1:8000"))
+        where = mailer_from_env().send(acct.email, subject, body)
+        console.print(f"Key emailed to {acct.email} ({where}). Prefix {acct.key_prefix}.")
+    else:
+        console.print("API key (shown once; only its hash is stored):")
+        print(key)
+
+
+@accounts_app.command("list")
+def accounts_list(accounts_db: AccountsDb = None):
+    """Every account: tier, key prefix, active, Stripe customer, this month's usage."""
+    store = _store(accounts_db)
+    rows = store.list_accounts()
+    t = Table("id", "email", "tier", "key", "active", "stripe customer", "used this month", "created")
+    for r in rows:
+        limit = store.get(r["id"]).limits.get("monthly_lookups")
+        used = f"{r['lookups_this_month']:,}" + ("" if limit is None else f" / {limit:,}")
+        t.add_row(str(r["id"]), r["email"], r["tier"], r["key_prefix"] + "...", "yes" if r["active"] else "no",
+                  r["stripe_customer"] or "", used, r["created_at"][:10])
+    # Piped or redirected output gets full-width rows instead of cells cut to 80 columns.
+    out = console if console.is_terminal else Console(width=200)
+    out.print(t)
+    out.print(f"{len(rows)} account(s)")
+
+
+@accounts_app.command("issue")
+def accounts_issue(
+    email: Annotated[str, typer.Argument(help="Customer email")],
+    tier: Annotated[str, typer.Option(help="free, pro, team or enterprise (data/tiers.json)")] = "pro",
+    send: Send = False,
+    accounts_db: AccountsDb = None,
+):
+    """New account outside Stripe (a pilot, an invoice customer). Prints or emails the key."""
+    from .accounts import load_tiers
+
+    if tier not in load_tiers():
+        console.print(f"[red]Unknown tier {tier!r}.[/red] Tiers: {', '.join(load_tiers())}")
+        raise typer.Exit(1)
+    if "@" not in email:
+        console.print(f"[red]{email!r} is not an email address.[/red]")
+        raise typer.Exit(1)
+    store = _store(accounts_db)
+    others = [r for r in store.list_accounts() if r["email"] == email.strip().lower() and r["active"]]
+    if others:
+        console.print(f"[yellow]Note:[/yellow] {email} already has active account(s) "
+                      f"{', '.join(str(r['id']) for r in others)}. Use `reissue` to replace a lost key instead.")
+    acct, key = store.create(email, tier)
+    console.print(f"Account {acct.id}: {acct.email}, {acct.limits['name']}.")
+    _deliver(acct, key, send)
+
+
+@accounts_app.command("reissue")
+def accounts_reissue(
+    account_id: Annotated[int, typer.Argument(help="Account id from `accounts list`")],
+    send: Send = False,
+    accounts_db: AccountsDb = None,
+):
+    """Replace a lost or leaked key. Tier, usage and Stripe link stay; the old key stops working now."""
+    store = _store(accounts_db)
+    old = _account(store, account_id)
+    if not old.active:
+        console.print(f"[yellow]Account {account_id} is deactivated;[/yellow] the new key will not work until "
+                      f"`nextrecordable accounts reactivate {account_id}`.")
+    acct, key = store.rotate_key(account_id)
+    console.print(f"Account {acct.id}: old key {old.key_prefix}... no longer works.")
+    _deliver(acct, key, send)
+
+
+@accounts_app.command("set-tier")
+def accounts_set_tier(
+    account_id: Annotated[int, typer.Argument()],
+    tier: Annotated[str, typer.Argument(help="free, pro, team or enterprise")],
+    accounts_db: AccountsDb = None,
+):
+    """Move an account to another tier (the key does not change)."""
+    from .accounts import load_tiers
+
+    if tier not in load_tiers():
+        console.print(f"[red]Unknown tier {tier!r}.[/red] Tiers: {', '.join(load_tiers())}")
+        raise typer.Exit(1)
+    store = _store(accounts_db)
+    before = _account(store, account_id)
+    store.set_tier(account_id, tier)
+    console.print(f"Account {account_id}: {before.tier} -> {tier}.")
+
+
+@accounts_app.command("deactivate")
+def accounts_deactivate(account_id: Annotated[int, typer.Argument()], accounts_db: AccountsDb = None):
+    """Stop an account's key from working (kept on file; `reactivate` undoes it)."""
+    store = _store(accounts_db)
+    _account(store, account_id)
+    store.deactivate(account_id)
+    console.print(f"Account {account_id} deactivated.")
+
+
+@accounts_app.command("reactivate")
+def accounts_reactivate(account_id: Annotated[int, typer.Argument()], accounts_db: AccountsDb = None):
+    """Let a deactivated account's key work again."""
+    store = _store(accounts_db)
+    _account(store, account_id)
+    store.reactivate(account_id)
+    console.print(f"Account {account_id} active.")
 
 
 if __name__ == "__main__":

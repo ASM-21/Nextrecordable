@@ -105,6 +105,47 @@ class AccountStore:
             acct_id = cur.lastrowid
         return self.get(acct_id), key
 
+    def find(self, account_id: int) -> Account | None:
+        """The account with this id, or None (admin commands take ids typed by a person)."""
+        r = self._row("SELECT id FROM accounts WHERE id = ?", (account_id,))
+        return self.get(r[0]) if r else None
+
+    def list_accounts(self, when: datetime | None = None) -> list[dict[str, Any]]:
+        """Every account with this month's usage, oldest first. Never includes key hashes."""
+        p = period(when)
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT a.id, a.email, a.tier, a.key_prefix, a.active, a.stripe_customer, a.stripe_subscription, "
+                "a.created_at, coalesce(u.lookups, 0) FROM accounts a "
+                "LEFT JOIN usage u ON u.account_id = a.id AND u.period = ? ORDER BY a.id", (p,)).fetchall()
+        cols = ("id", "email", "tier", "key_prefix", "active", "stripe_customer", "stripe_subscription",
+                "created_at", "lookups_this_month")
+        return [{**dict(zip(cols, r, strict=True)), "active": bool(r[4])} for r in rows]
+
+    def rotate_key(self, account_id: int) -> tuple[Account, str]:
+        """Replace an account's key in place: tier, usage, Stripe ids and active flag stay; the old key stops working."""
+        key = KEY_PREFIX + secrets.token_urlsafe(32)
+        with self._lock:
+            n = self._db.execute("UPDATE accounts SET key_hash = ?, key_prefix = ? WHERE id = ?",
+                                 (hash_key(key), key[: len(KEY_PREFIX) + 8], account_id)).rowcount
+        if n != 1:
+            raise KeyError(account_id)
+        return self.get(account_id), key
+
+    def by_stripe_subscription(self, subscription: str) -> list[Account]:
+        with self._lock:
+            ids = [r[0] for r in self._db.execute(
+                "SELECT id FROM accounts WHERE stripe_subscription = ?", (subscription,)).fetchall()]
+        return [self.get(i) for i in ids]
+
+    def stripe_subscription(self, account_id: int) -> str | None:
+        r = self._row("SELECT stripe_subscription FROM accounts WHERE id = ?", (account_id,))
+        return r[0] if r else None
+
+    def set_subscription(self, account_id: int, subscription: str | None) -> None:
+        with self._lock:
+            self._db.execute("UPDATE accounts SET stripe_subscription = ? WHERE id = ?", (subscription, account_id))
+
     def get(self, account_id: int) -> Account:
         r = self._row("SELECT id, email, tier, key_prefix, stripe_customer, active FROM accounts WHERE id = ?",
                       (account_id,))
@@ -137,6 +178,10 @@ class AccountStore:
     def deactivate(self, account_id: int) -> None:
         with self._lock:
             self._db.execute("UPDATE accounts SET active = 0 WHERE id = ?", (account_id,))
+
+    def reactivate(self, account_id: int) -> None:
+        with self._lock:
+            self._db.execute("UPDATE accounts SET active = 1 WHERE id = ?", (account_id,))
 
     def usage(self, account_id: int, when: datetime | None = None) -> int:
         r = self._row("SELECT lookups FROM usage WHERE account_id = ? AND period = ?", (account_id, period(when)))
