@@ -591,5 +591,32 @@ def accounts_reactivate(account_id: Annotated[int, typer.Argument()], accounts_d
     console.print(f"Account {account_id} active.")
 
 
+@app.command("check-config")
+def check_config(
+    env_file: Annotated[Path | None, typer.Option("--env-file", help="Check this file (e.g. deploy/.env) "
+                                                   "instead of the current environment")] = None,
+):
+    """Check the account, Stripe and mail settings; exit 1 if the server would refuse to start.
+
+    Run before a restart: `nextrecordable check-config --env-file deploy/.env`, or inside the
+    container with `docker compose run --rm app nextrecordable check-config`.
+    """
+    import os
+
+    from .settings import config_check, read_env_file
+
+    env = read_env_file(env_file) if env_file else dict(os.environ)
+    errors, warnings = config_check(env)
+    for e in errors:
+        console.print(f"[red]error[/red]  {e}", soft_wrap=True)
+    for w in warnings:
+        console.print(f"[yellow]warn[/yellow]   {w}", soft_wrap=True)
+    if errors:
+        console.print(f"{len(errors)} error(s): the server will not start with these settings.")
+        raise typer.Exit(1)
+    console.print("Settings OK." if not warnings else
+                  f"No errors, {len(warnings)} warning(s). Fine for testing; fix before real customers.")
+
+
 if __name__ == "__main__":
     app()
