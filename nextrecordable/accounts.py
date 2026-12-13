@@ -249,3 +249,57 @@ class AccountStore:
         """Undo seen_event, so Stripe's retry of a failed event is processed again."""
         with self._lock:
             self._db.execute("DELETE FROM stripe_events WHERE id = ?", (event_id,))
+
+
+BACKUP_GLOB = "accounts-*.sqlite"
+
+
+@dataclass
+class Backup:
+    path: Path
+    accounts: int
+    removed: list[Path]
+
+
+def backup(source: Path | str, dest_dir: Path | str, *, keep: int = 14,
+           now: datetime | None = None) -> Backup:
+    """Copy the accounts file with SQLite's online backup API and check the copy.
+
+    Safe while the server is writing: a plain `cp` can catch the file mid-write
+    and produce a copy that will not open. The copy is written beside its final
+    name and renamed only after `PRAGMA integrity_check` passes, so a failed run
+    never leaves a half file that looks like a good backup. The newest `keep`
+    backups in dest_dir are kept; older `accounts-*.sqlite` files there are
+    deleted (keep=0 deletes none).
+    """
+    source = Path(source)
+    if not source.exists():
+        raise FileNotFoundError(f"No accounts file at {source}.")
+    dest_dir = Path(dest_dir)
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    stamp = (now or datetime.now(UTC)).strftime("%Y-%m-%dT%H%M%SZ")
+    final = dest_dir / f"accounts-{stamp}.sqlite"
+    partial = dest_dir / f".{final.name}.partial"
+    partial.unlink(missing_ok=True)
+    src = sqlite3.connect(f"file:{source}?mode=ro", uri=True)
+    try:
+        dst = sqlite3.connect(partial)
+        try:
+            src.backup(dst)
+            ok = dst.execute("PRAGMA integrity_check").fetchone()[0]
+            n = dst.execute("SELECT count(*) FROM accounts").fetchone()[0]
+        finally:
+            dst.close()
+    finally:
+        src.close()
+    if ok != "ok":
+        partial.unlink(missing_ok=True)
+        raise RuntimeError(f"Backup failed its integrity check ({ok}); the source may be damaged.")
+    partial.replace(final)
+    removed: list[Path] = []
+    if keep > 0:
+        backups = sorted(dest_dir.glob(BACKUP_GLOB))
+        for old in backups[:-keep]:
+            old.unlink()
+            removed.append(old)
+    return Backup(final, n, removed)

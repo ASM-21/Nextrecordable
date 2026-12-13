@@ -39,7 +39,13 @@ Then check `https://<domain>/health` (should show `"status": "ok"`), `/pricing` 
 git pull && cd deploy && docker compose up -d --build
 ```
 
-**Back up accounts.** `data/accounts.sqlite` is the only file that cannot be rebuilt. Copy it off the host daily (for example a cron job running `sqlite3 data/accounts.sqlite ".backup data/accounts-$(date +%F).sqlite"` followed by an off-host copy).
+**Back up accounts.** `data/accounts.sqlite` is the only file that cannot be rebuilt. Back it up daily with a cron job on the host, from `deploy/`:
+
+```bash
+docker compose run --rm app nextrecordable accounts backup
+```
+
+It copies the file with SQLite's backup API (safe while the server is writing; a plain `cp` can catch it mid-write), checks the copy opens and passes an integrity check, writes it to `data/backups/accounts-<UTC time>.sqlite`, and keeps the newest 14 (`--keep`). Then copy `data/backups/` off the host: a backup on the same disk does not survive the disk. To restore, stop the app, copy a backup over `data/accounts.sqlite`, and start it.
 
 **Refresh data (yearly).** ITA data for a calendar year is due March 2 of the next year, and OSHA publishes it some months later. When a new year appears: add its URL to `config.py`, rebuild and retrain on the build machine (DATA-GAPS.md steps 3 to 7), copy the new `nextrecordable.duckdb` and `model/` to the host, and restart the app. Accounts are untouched.
 

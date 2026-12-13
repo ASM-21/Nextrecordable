@@ -461,14 +461,18 @@ Send = Annotated[bool, typer.Option("--send/--print", help="Email the key with t
                                     "or print it here once")]
 
 
-def _store(path: Path | None):
+def _accounts_path(path: Path | None) -> Path:
     import os
-
-    from .accounts import AccountStore
 
     if path is None:
         path = Path(os.environ.get("NEXTRECORDABLE_ACCOUNTS_DB") or STATE["db"].parent / "accounts.sqlite")
-    return AccountStore(path)
+    return path
+
+
+def _store(path: Path | None):
+    from .accounts import AccountStore
+
+    return AccountStore(_accounts_path(path))
 
 
 def _account(store, account_id: int):
@@ -589,6 +593,31 @@ def accounts_reactivate(account_id: Annotated[int, typer.Argument()], accounts_d
     _account(store, account_id)
     store.reactivate(account_id)
     console.print(f"Account {account_id} active.")
+
+
+@accounts_app.command("backup")
+def accounts_backup(
+    dest: Annotated[Path | None, typer.Argument(help="Folder for backups (default: backups/ beside the "
+                                                "accounts file)")] = None,
+    keep: Annotated[int, typer.Option(help="Keep this many newest backups in the folder; 0 keeps all")] = 14,
+    accounts_db: AccountsDb = None,
+):
+    """Copy the accounts file safely while the server runs, check the copy, prune old copies.
+
+    The accounts file is the one file a data refresh cannot rebuild. Copy the folder off the
+    host too: a backup on the same disk does not survive the disk.
+    """
+    from .accounts import backup
+
+    source = _accounts_path(accounts_db)
+    try:
+        done = backup(source, dest or source.parent / "backups", keep=keep)
+    except (FileNotFoundError, RuntimeError) as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(1) from exc
+    console.print(f"Backed up {done.accounts} account(s) to {done.path}.", soft_wrap=True)
+    if done.removed:
+        console.print(f"Removed {len(done.removed)} older backup(s); kept the newest {keep}.")
 
 
 @app.command("check-config")

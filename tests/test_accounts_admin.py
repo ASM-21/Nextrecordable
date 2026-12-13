@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
+
 import pytest
 
 from nextrecordable import billing
@@ -170,3 +172,55 @@ def test_accounts_cli_issue_list_reissue_tier_and_deactivate(tmp_path, monkeypat
     assert bad.exit_code == 1 and "No account 999" in bad.output
     bad = runner.invoke(cli.app, ["accounts", "issue", "x@example.com", "--tier", "gold", "--accounts-db", str(db)])
     assert bad.exit_code == 1 and "Unknown tier" in bad.output
+
+
+# ------------------------------------------------------------------ backups
+
+def test_backup_is_a_working_copy_taken_while_the_store_is_open(tmp_path):
+    from nextrecordable.accounts import backup
+
+    store = AccountStore(tmp_path / "accounts.sqlite")
+    _, key = store.create("a@example.com", "pro")
+    store.create("b@example.com", "team")
+    done = backup(tmp_path / "accounts.sqlite", tmp_path / "backups", now=datetime(2026, 12, 12, 9, tzinfo=UTC))
+    assert done.accounts == 2 and done.path.name == "accounts-2026-12-12T090000Z.sqlite"
+    assert not list((tmp_path / "backups").glob(".*partial"))
+    restored = AccountStore(done.path)
+    assert restored.verify(key).email == "a@example.com"
+
+
+def test_backup_keeps_the_newest_and_leaves_other_files(tmp_path):
+    from nextrecordable.accounts import backup
+
+    AccountStore(tmp_path / "accounts.sqlite").create("a@example.com", "pro")
+    dest = tmp_path / "backups"
+    dest.mkdir()
+    (dest / "notes.txt").write_text("keep me")
+    made = [backup(tmp_path / "accounts.sqlite", dest, keep=3, now=datetime(2026, 12, d, tzinfo=UTC)).path
+            for d in range(1, 6)]
+    left = sorted(p.name for p in dest.glob("accounts-*.sqlite"))
+    assert left == [p.name for p in made[-3:]]
+    assert (dest / "notes.txt").exists()
+
+
+def test_backup_of_a_missing_file_fails_without_creating_one(tmp_path):
+    from nextrecordable.accounts import backup
+
+    with pytest.raises(FileNotFoundError):
+        backup(tmp_path / "nope.sqlite", tmp_path / "backups")
+    assert not (tmp_path / "nope.sqlite").exists()
+
+
+def test_backup_command(tmp_path):
+    pytest.importorskip("typer.testing")
+    from typer.testing import CliRunner
+
+    from nextrecordable.cli import app
+
+    AccountStore(tmp_path / "accounts.sqlite").create("a@example.com", "pro")
+    runner = CliRunner()
+    out = runner.invoke(app, ["accounts", "backup", "--accounts-db", str(tmp_path / "accounts.sqlite")])
+    assert out.exit_code == 0 and "Backed up 1 account" in out.output
+    assert len(list((tmp_path / "backups").glob("accounts-*.sqlite"))) == 1
+    missing = runner.invoke(app, ["accounts", "backup", "--accounts-db", str(tmp_path / "none.sqlite")])
+    assert missing.exit_code == 1 and not (tmp_path / "none.sqlite").exists()
