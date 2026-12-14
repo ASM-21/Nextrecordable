@@ -75,16 +75,18 @@ def mailer_from_env(env: dict[str, str] | None = None) -> Mailer:
     raise ValueError(f"Unknown NEXTRECORDABLE_MAIL_PROVIDER {provider!r}")
 
 
-def key_email(tier_name: str, key: str, base_url: str) -> tuple[str, str]:
+def key_email(tier_name: str, key: str, base_url: str, portal_url: str | None = None) -> tuple[str, str]:
     subject = f"Your nextrecordable {tier_name} API key"
+    billing = (f"Manage billing, update your card or cancel: {portal_url}\n" if portal_url else "")
     body = f"""Thanks for subscribing to nextrecordable {tier_name}.
 
 Your API key:
 
     {key}
 
-This is the only time it is sent. Keep it somewhere safe; if it is lost or
-leaked, reply to this email and we will issue a new one.
+This is the only time it is sent. Keep it somewhere safe. If it is lost or
+leaked, get a new one at {base_url}/account/recover (it is emailed to this
+address and the old key stops working), or reply to this email.
 
 Use it in the X-API-Key header:
 
@@ -96,7 +98,7 @@ What the reports are and are not: they describe an establishment's position
 in OSHA's public injury data and against published OSHA criteria. They never
 predict whether OSHA will inspect.
 
-Terms: {base_url}/terms
+{billing}Terms: {base_url}/terms
 Refunds and cancellation: {base_url}/refunds
 """
     return subject, body

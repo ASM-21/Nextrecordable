@@ -490,8 +490,10 @@ def _deliver(acct, key: str, send: bool) -> None:
     from .mailer import key_email, mailer_from_env
 
     if send:
-        subject, body = key_email(acct.limits["name"], key, os.environ.get("NEXTRECORDABLE_BASE_URL",
-                                                                          "http://127.0.0.1:8000"))
+        portal = (os.environ.get("NEXTRECORDABLE_STRIPE_PORTAL_URL") or "").strip() or None
+        subject, body = key_email(acct.limits["name"], key,
+                                  os.environ.get("NEXTRECORDABLE_BASE_URL", "http://127.0.0.1:8000"),
+                                  portal if acct.stripe_customer else None)
         where = mailer_from_env().send(acct.email, subject, body)
         console.print(f"Key emailed to {acct.email} ({where}). Prefix {acct.key_prefix}.")
     else:

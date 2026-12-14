@@ -19,6 +19,7 @@ LIVE = {
     "NEXTRECORDABLE_STRIPE_LINK_TIERS": json.dumps({"plink_1": "pro", "plink_2": "team"}),
     "NEXTRECORDABLE_PAYMENT_LINK_PRO": "https://buy.stripe.com/abc",
     "NEXTRECORDABLE_PAYMENT_LINK_TEAM": "https://buy.stripe.com/def",
+    "NEXTRECORDABLE_STRIPE_PORTAL_URL": "https://billing.stripe.com/p/login/abc",
 }
 
 
@@ -110,3 +111,15 @@ def test_check_config_command(tmp_path):
     fail = runner.invoke(app, ["check-config", "--env-file", str(bad)])
     assert fail.exit_code == 1 and "not valid JSON" in fail.output
     assert typer
+
+
+@pytest.mark.parametrize("value, kind, message", [
+    ("http://billing.stripe.com/p/login/abc", "error", "not an https"),
+    ("https://example.com/portal", "warning", "billing.stripe.com"),
+    ("https://billing.stripe.com/p/login/test_abc", "warning", "test-mode portal"),
+    ("", "warning", "only cancel by email"),
+])
+def test_billing_portal_link(value, kind, message):
+    errors, warnings = config_check(dict(LIVE, NEXTRECORDABLE_STRIPE_PORTAL_URL=value))
+    found = errors if kind == "error" else warnings
+    assert any(message in m for m in found), (errors, warnings)

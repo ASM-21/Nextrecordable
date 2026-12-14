@@ -64,3 +64,15 @@ def test_routes_serve_the_pages(world):
     for name in LEGAL_PAGES:
         r = client.get(f"/{name}")
         assert r.status_code == 200 and "Draft, pending legal review" in r.text
+
+
+def test_billing_portal_link_reaches_the_refund_page_and_key_email():
+    portal = "https://billing.stripe.com/p/login/abc"
+    page = render_legal("refunds", dict(ENV, NEXTRECORDABLE_STRIPE_PORTAL_URL=portal))
+    assert f'href="{portal}"' in page and "[Decide whether to turn on" not in page
+    assert "[Decide whether to turn on" in render_legal("refunds", ENV)       # still an open decision
+    assert "javascript:" not in render_legal("refunds", dict(ENV, NEXTRECORDABLE_STRIPE_PORTAL_URL="javascript:x"))
+    _, body = key_email("Pro", "nr_test_key", "https://n.example.com", portal)
+    assert f"cancel: {portal}" in body
+    _, plain = key_email("Pro", "nr_test_key", "https://n.example.com")
+    assert "billing.stripe.com" not in plain and "https://n.example.com/account/recover" in plain

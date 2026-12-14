@@ -131,6 +131,21 @@ def config_check(env: dict[str, str]) -> tuple[list[str], list[str]]:
         warnings.append("Payment Links are shown on /pricing but NEXTRECORDABLE_STRIPE_LINK_TIERS is empty; "
                         "a purchase only gets a key if the link carries tier metadata.")
 
+    portal = (env.get("NEXTRECORDABLE_STRIPE_PORTAL_URL") or "").strip()
+    if portal:
+        host = urlparse(portal).netloc
+        if not portal.startswith("https://"):
+            errors.append("NEXTRECORDABLE_STRIPE_PORTAL_URL is not an https address; it goes in key emails.")
+        elif PLACEHOLDER in portal:
+            warnings.append("NEXTRECORDABLE_STRIPE_PORTAL_URL is still the placeholder.")
+        elif host != "billing.stripe.com":
+            warnings.append(f"NEXTRECORDABLE_STRIPE_PORTAL_URL points at {host}, not billing.stripe.com; "
+                            "use the customer portal login link from the Stripe dashboard.")
+        elif "/test_" in portal:
+            warnings.append("NEXTRECORDABLE_STRIPE_PORTAL_URL is a Stripe test-mode portal link.")
+    elif shown:
+        warnings.append("NEXTRECORDABLE_STRIPE_PORTAL_URL is empty, so customers can only cancel by email.")
+
     contact = (env.get("NEXTRECORDABLE_CONTACT_EMAIL") or "").strip()
     if shown and not contact:
         warnings.append("NEXTRECORDABLE_CONTACT_EMAIL is empty; the terms, privacy and refund pages show "

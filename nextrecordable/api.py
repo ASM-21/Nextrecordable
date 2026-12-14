@@ -179,6 +179,7 @@ def create_app(
     anon_counts: dict[tuple[str, str], int] = defaultdict(int)
     mailer = mailer or (mailer_from_env(env) if accounts is not None else None)
     base_url = env.get("NEXTRECORDABLE_BASE_URL", "http://127.0.0.1:8000")
+    portal_url = (env.get("NEXTRECORDABLE_STRIPE_PORTAL_URL") or "").strip() or None
 
     trusted_proxies = parse_trusted_proxies(env.get("NEXTRECORDABLE_TRUSTED_PROXIES"))
 
@@ -583,9 +584,13 @@ def create_app(
         acct = accounts.verify(x_api_key)
         if acct is None:
             raise HTTPException(status_code=401, detail="Unknown or inactive API key.")
-        return {"tier": acct.tier, "key_prefix": acct.key_prefix, "lookups_this_month": accounts.usage(acct.id),
+        info = {"tier": acct.tier, "key_prefix": acct.key_prefix, "lookups_this_month": accounts.usage(acct.id),
                 "monthly_lookups": acct.limits.get("monthly_lookups"), "batch_rows": acct.limits.get("batch_rows"),
                 "pdf_reports": acct.limits.get("pdf_reports")}
+        if portal_url and acct.stripe_customer:
+            # Stripe's portal signs the customer in by emailed code; the link itself grants nothing.
+            info["manage_billing_url"] = portal_url
+        return info
 
     recover_lock = threading.Lock()
     recover_counts: dict[tuple[str, str], int] = defaultdict(int)
@@ -617,7 +622,8 @@ def create_app(
             return HTMLResponse("<!doctype html><title>Link expired</title><p>This link has expired or was "
                                 "already used. Ask for a new one.</p>", status_code=400)
         acct, key = done
-        subject, body = key_email(acct.limits["name"], key, base_url)
+        subject, body = key_email(acct.limits["name"], key, base_url,
+                                  portal_url if acct.stripe_customer else None)
         mailer.send(acct.email, subject, body)
         return HTMLResponse("<!doctype html><title>New key sent</title><p>Your old key no longer works. "
                             "A new key has been emailed to the address on the account.</p>")
@@ -632,7 +638,8 @@ def create_app(
                                    env.get("NEXTRECORDABLE_STRIPE_WEBHOOK_SECRET", ""))
         except billing.SignatureError as exc:
             raise HTTPException(status_code=400, detail=f"Bad signature: {exc}") from exc
-        return billing.handle_event(event, accounts, mailer, link_tiers=link_tiers, base_url=base_url)
+        return billing.handle_event(event, accounts, mailer, link_tiers=link_tiers, base_url=base_url,
+                                    portal_url=portal_url)
 
     return app
 
@@ -699,7 +706,15 @@ def render_legal(name: str, env: dict[str, str]) -> str:
     page = (Path(__file__).parent / "static" / "legal" / f"{name}.html").read_text()
     contact = env.get("NEXTRECORDABLE_CONTACT_EMAIL") or "[contact email]"
     contact = contact.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
-    return page.replace("{contact}", contact)
+    portal = (env.get("NEXTRECORDABLE_STRIPE_PORTAL_URL") or "").strip()
+    if portal.startswith("https://"):
+        portal = portal.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
+        cancel = (f'You can also cancel or update your card yourself in the <a href="{portal}">billing '
+                  "portal</a>: enter your account's email and Stripe sends a sign-in code.")
+    else:
+        cancel = ('<span class="open">[Decide whether to turn on Stripe\'s customer portal so customers can '
+                  "cancel themselves, and link it here.]</span>")
+    return page.replace("{contact}", contact).replace("{portal}", cancel)
 
 
 def build_app_from_env() -> FastAPI:
