@@ -2,6 +2,8 @@
 
 Endpoints
   GET  /              lookup page (static HTML, no build step)
+  GET  /book          book upload page: ranked CSV, summary PDF, changes since an export
+  GET  /book/template.csv  an example upload with every recognized column
   GET  /health        liveness + model summary
   POST /score         one establishment by name + state + ZIP (+ street)
   POST /score-batch   CSV upload (a broker's book), ranked by expected case rate, with a
@@ -90,6 +92,12 @@ COLUMN_ALIASES: dict[str, str] = {
     "policy_expiration": "renewal_date", "policy_expiration_date": "renewal_date",
 }
 REQUIRED_COLUMNS = ("name", "state", "zip_code")
+# Made-up rows that show the layout; replace them with your own accounts.
+BOOK_TEMPLATE = (
+    "name,street_address,city,state,zip_code,renewal_date\r\n"
+    "Example Fabrication LLC,100 Main St,Springfield,IL,62701,2027-03-01\r\n"
+    "Sample Logistics Inc,,Columbus,OH,43215,2027-06-15\r\n"
+)
 
 
 class RecoverRequest(BaseModel):
@@ -221,6 +229,16 @@ def create_app(
     def cursor():
         with cursor_lock:
             return con.cursor()
+
+    @app.get("/book", response_class=HTMLResponse, include_in_schema=False)
+    def book_page() -> HTMLResponse:
+        # Browser front end for the three book endpoints, for producers who don't use the API docs.
+        return HTMLResponse((Path(__file__).parent / "static" / "book.html").read_text())
+
+    @app.get("/book/template.csv", include_in_schema=False)
+    def book_template() -> Response:
+        return Response(BOOK_TEMPLATE, media_type="text/csv",
+                        headers={"Content-Disposition": 'attachment; filename="book-template.csv"'})
 
     @app.get("/", response_class=HTMLResponse, include_in_schema=False)
     def index() -> HTMLResponse:
@@ -689,6 +707,8 @@ main{{max-width:1040px;margin:0 auto}} h1{{margin:0 0 4px}} .lede{{color:#444;ma
 <p class="lede">Establishment injury history, peer position and OSHA Site-Specific Targeting position from
 OSHA's public injury logs and DOL enforcement records.</p>
 <div class="grid">{''.join(cards)}</div>
+<p>With a key on a plan that includes book uploads, <a href="/book">upload your account list</a> to get it back
+ranked, with a one-page summary PDF.</p>
 <p class="fine">{esc(sst.STATEMENT)} Independent analysis of public data; not affiliated with, endorsed by, or
 produced on behalf of OSHA or the U.S. Department of Labor. Not legal advice.</p>
 <p class="fine"><a href="/terms">Terms</a> | <a href="/privacy">Privacy</a> |
