@@ -43,7 +43,7 @@ def test_book_page_points_at_real_endpoints(client):
     r = client.get("/book")
     assert r.status_code == 200
     paths = {u.split("?")[0] for u in re.findall(r'data-url="([^"]+)"', r.text)}
-    assert paths == {"/score-batch", "/book-report-pdf", "/book-changes"}
+    assert paths == {"/score-batch", "/book-report-pdf", "/book-renewals-pdf", "/book-changes"}
     posts = {route.path for route in client.app.routes if "POST" in getattr(route, "methods", set())}
     assert paths <= posts
     assert 'href="/book"' in client.get("/").text
@@ -178,7 +178,7 @@ def test_lookup_page_wires_sst_and_data_notice():
     import nextrecordable
 
     page = (Path(nextrecordable.__file__).parent / "static" / "index.html").read_text()
-    for needle in ('fetch("/sst-exposure"', "/sst-exposure-pdf", "/score-pdf", "r.data_notice", "s.statement", "drivers_note",
+    for needle in ('fetch("/sst-exposure"', "/sst-exposure-pdf", "/score-pdf", "/renewal-pdf", "r.data_notice", "s.statement", "drivers_note",
                    'href="/pricing"', '"X-API-Key"'):
         assert needle in page, needle
     assert "innerHTML" in page and "esc(" in page          # server text is escaped before it is inserted

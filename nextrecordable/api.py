@@ -11,6 +11,7 @@ Endpoints
   POST /book-report-pdf  the book summary as a PDF (concentration, visit list, rising, inspected)
   POST /renewal-prep      one account's renewal sheet: the number, why, peers, SST, topics to raise
   POST /renewal-pdf       the same as a PDF (paid tiers)
+  POST /book-renewals-pdf renewal sheets for every account renewing within ?days= (default 120), one PDF
   POST /book-changes      what changed since an earlier CSV export: new filings, band moves, inspections
   POST /score-pdf         the /score report as a PDF (broker leave-behind)
   POST /sst-exposure      position against OSHA's Site-Specific Targeting criteria (JSON)
@@ -75,6 +76,8 @@ log = logging.getLogger("nextrecordable")
 
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024
 MAX_BATCH_ROWS = 5_000
+# One renewal sheet is two pages; 25 keeps a month of renewals in a file a producer will actually read.
+MAX_RENEWAL_SHEETS = 25
 ANONYMOUS_DAILY_LOOKUPS = 20
 RECOVERY_DAILY_REQUESTS = 5
 PAYMENT_LINK_ENV = "NEXTRECORDABLE_PAYMENT_LINK_{}"   # e.g. NEXTRECORDABLE_PAYMENT_LINK_PRO
@@ -367,17 +370,24 @@ def create_app(
         finally:
             cur.close()
 
+    def renewal_for_key(cur, estab_key: str, fresh: dict[str, Any]) -> dict[str, Any]:
+        """Renewal sheet data for one matched establishment, with the data notice and filing age on it."""
+        risk = clean_tree(risk_report(cur, estab_key, model, panel_table=panel, scores_table=scores_table))
+        sst_report = clean_tree(sst.sst_exposure(cur, estab_key, panel_table=panel))
+        newest = fresh["newest_filing_year"]
+        risk.update(data_notice=data_notice, freshness=fresh, stale_notice=fresh["note"],
+                    filing_note=book.filing_note(risk.get("latest_year"), newest))
+        prep = renewal.renewal_prep(risk, sst_report, newest_year=newest)
+        prep["data_notice"] = data_notice
+        return prep
+
     def renewal_for(req: ScoreRequest) -> dict[str, Any]:
         cur = cursor()
         try:
             m = resolve(cur, req)
-            risk = risk_report(cur, m["estab_key"], model, panel_table=panel, scores_table=scores_table)
-            sst_report = clean_tree(sst.sst_exposure(cur, m["estab_key"], panel_table=panel))
+            prep = renewal_for_key(cur, m["estab_key"], book.freshness(cur, panel))
         finally:
             cur.close()
-        risk = add_freshness(clean_tree(risk))
-        prep = renewal.renewal_prep(risk, sst_report, newest_year=risk["freshness"]["newest_filing_year"])
-        prep["data_notice"] = data_notice
         prep["match_info"] = match_info(m, req)
         return prep
 
@@ -499,6 +509,36 @@ def create_app(
         pdf = book.render_pdf(summary, warnings=warnings, stamp=stamp, caveats=STANDARD_CAVEATS)
         return Response(content=pdf, media_type="application/pdf",
                         headers={"Content-Disposition": 'attachment; filename="book-summary.pdf"'})
+
+    @app.post("/book-renewals-pdf")
+    def book_renewals_pdf(request: Request, file: UploadFile = File(...), days: int = book.RENEWAL_WINDOW_DAYS,
+                          x_api_key: str | None = Header(None)) -> Response:
+        """Renewal sheets for every account in a book renewing within `days`, soonest first, in one PDF."""
+        if not 1 <= days <= 366:
+            raise HTTPException(status_code=400, detail="days must be between 1 and 366.")
+        rows = parse_upload(read_csv_upload(file))
+        if not rows:
+            raise HTTPException(status_code=400, detail="CSV has no data rows.")
+        if not any("renewal_date" in row for row in rows):
+            raise HTTPException(status_code=400, detail=(
+                "Renewal sheets need a renewal_date column (x-date or expiration date also work)."))
+        account = authorize(request, x_api_key, units=len(rows), need="batch uploads")
+        if account is not None and not account.limits.get("pdf_reports"):
+            raise HTTPException(status_code=403, detail=f"The {account.limits['name']} tier does not include PDFs.")
+        results, _, _ = score_book(rows)
+        dated = [r for r in results if r.get("days_to_renewal") is not None]
+        soon = book.renewing_within(results, days)
+        fresh, warnings, _ = book_context()
+        cur = cursor()
+        try:
+            sheets = [(r, renewal_for_key(cur, r["estab_key"], fresh)) for r in soon[:MAX_RENEWAL_SHEETS]]
+        finally:
+            cur.close()
+        sheets = [(r, prep) for r, prep in sheets if not prep["risk"].get("error")]
+        pdf = renewal.render_book_pdf(sheets, window_days=days, warnings=warnings, n_with_date=len(dated),
+                                      n_skipped=max(len(soon) - MAX_RENEWAL_SHEETS, 0))
+        return Response(content=pdf, media_type="application/pdf",
+                        headers={"Content-Disposition": 'attachment; filename="renewal-sheets.pdf"'})
 
     @app.post("/book-changes")
     def book_changes(request: Request, file: UploadFile = File(...), format: str = "json",

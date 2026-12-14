@@ -88,3 +88,62 @@ def test_renewal_needs_a_pdf_tier(world, query, tmp_path):
     assert c.post("/renewal-pdf", json=query, headers={"X-API-Key": free_key}).status_code == 403
     _, pro_key = store.create("p@example.com", "pro")
     assert c.post("/renewal-pdf", json=query, headers={"X-API-Key": pro_key}).status_code == 200
+
+
+def _book(world, days_out):
+    import io
+    from datetime import date, timedelta
+
+    picks = world["con"].execute(
+        "SELECT establishment_name, state, zip5 FROM ita_panel WHERE year = 2024 ORDER BY estab_key LIMIT ?",
+        [len(days_out)]).fetchall()
+    lines = ["name,state,zip_code,renewal_date"]
+    lines += [f'"{n}",{s},{z},{(date.today() + timedelta(days=d)).isoformat()}' for (n, s, z), d in zip(picks, days_out, strict=True)]
+    return {"file": ("book.csv", io.BytesIO("\n".join(lines).encode()), "text/csv")}
+
+
+def _pages(pdf: bytes) -> int:
+    import re
+
+    return len(re.findall(rb"/Type /Page[^s]", pdf))
+
+
+def test_book_renewal_sheets_cover_the_window_soonest_first(world):
+    c = TestClient(create_app(world["con"], world["result"]))
+    days_out = [10, 60, 300]
+    wide = c.post("/book-renewals-pdf", files=_book(world, days_out))
+    narrow = c.post("/book-renewals-pdf?days=30", files=_book(world, days_out))
+    none = c.post("/book-renewals-pdf?days=5", files=_book(world, days_out))
+    for r in (wide, narrow, none):
+        assert r.status_code == 200 and r.content.startswith(b"%PDF"), r.text
+    assert _pages(none.content) == 1                       # contents page only
+    assert _pages(none.content) < _pages(narrow.content) < _pages(wide.content)
+    assert c.post("/book-renewals-pdf?days=0", files=_book(world, days_out)).status_code == 400
+    import io
+    no_dates = {"file": ("b.csv", io.BytesIO(b"name,state,zip_code\nA,PA,18017\n"), "text/csv")}
+    r = c.post("/book-renewals-pdf", files=no_dates)
+    assert r.status_code == 400 and "renewal_date" in r.json()["detail"]
+
+
+def test_book_renewal_sheets_pdf_reads_as_one_file(world, query):
+    c = TestClient(create_app(world["con"], world["result"]))
+    prep = c.post("/renewal-prep", json=query).json()
+    row = {"establishment_name": prep["risk"]["establishment_name"], "renewal_date": "2027-01-15",
+           "days_to_renewal": 32, "expected_cases_next": 1.4}
+    raw = renewal.render_book_pdf([(row, prep), (row, prep)], window_days=120, warnings=[prep["data_notice"]],
+                                  n_with_date=4, n_skipped=3, compress=False)
+    assert raw.count(b"Topics for the renewal") == 2
+    for needle in (b"accounts renewing soon", b"SYNTHETIC DATA", b"2 of the 4", b"sheet limit"):
+        assert needle in raw, needle
+    empty = renewal.render_book_pdf([], window_days=60, warnings=[], n_with_date=3, compress=False)
+    assert b"None of the 3" in empty
+
+
+def test_book_renewal_sheets_need_batch_and_pdf_tiers(world, tmp_path):
+    store = AccountStore(tmp_path / "accounts.sqlite")
+    c = TestClient(create_app(world["con"], world["result"], accounts=store, mailer=DryRunMailer(tmp_path / "o"), env={}))
+    assert c.post("/book-renewals-pdf", files=_book(world, [10])).status_code == 401
+    _, free_key = store.create("f@example.com", "free")
+    assert c.post("/book-renewals-pdf", files=_book(world, [10]), headers={"X-API-Key": free_key}).status_code == 403
+    _, pro_key = store.create("p@example.com", "pro")
+    assert c.post("/book-renewals-pdf", files=_book(world, [10]), headers={"X-API-Key": pro_key}).status_code == 200

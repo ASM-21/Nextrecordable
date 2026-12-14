@@ -294,7 +294,7 @@ function renderSst(s, payload) {
     ${years ? `<div class="table-wrap"><table><thead><tr><th>Year</th><th>Filed</th><th>DART rate</th></tr></thead><tbody>${years}</tbody></table></div>` : ""}
     ${peers}
     ${crits}
-    <form class="pdf" id="pdfform"><input id="apikey" type="password" placeholder="API key (Pro and Team)" autocomplete="off" aria-label="API key"><button type="submit" data-url="/sst-exposure-pdf" data-file="sst-exposure.pdf">SST PDF</button><button type="submit" data-url="/score-pdf" data-file="injury-risk.pdf" style="border-left:1.5px solid var(--paper)">Risk PDF</button></form>
+    <form class="pdf" id="pdfform"><input id="apikey" type="password" placeholder="API key (Pro and Team)" autocomplete="off" aria-label="API key"><button type="submit" data-url="/sst-exposure-pdf" data-file="sst-exposure.pdf">SST PDF</button><button type="submit" data-url="/score-pdf" data-file="injury-risk.pdf" style="border-left:1.5px solid var(--paper)">Risk PDF</button><button type="submit" data-url="/renewal-pdf" data-file="renewal-prep.pdf" style="border-left:1.5px solid var(--paper)">Renewal PDF</button></form>
     <p class="note" id="pdfmsg">PDF reports need an API key on a paid plan. <a href="/pricing">See plans</a>.</p>`;
   document.getElementById("pdfform").addEventListener("submit", async (ev) => {
     ev.preventDefault();
