@@ -38,6 +38,32 @@ def test_index_page(client):
     assert "<form" in r.text
 
 
+def test_book_page_points_at_real_endpoints(client):
+    import re
+    r = client.get("/book")
+    assert r.status_code == 200
+    paths = {u.split("?")[0] for u in re.findall(r'data-url="([^"]+)"', r.text)}
+    assert paths == {"/score-batch", "/book-report-pdf", "/book-changes"}
+    posts = {route.path for route in client.app.routes if "POST" in getattr(route, "methods", set())}
+    assert paths <= posts
+    assert 'href="/book"' in client.get("/").text
+    assert 'href="/book"' in client.get("/pricing").text
+
+
+def test_book_template_is_a_valid_upload(client):
+    from nextrecordable.api import parse_upload
+    r = client.get("/book/template.csv")
+    assert r.status_code == 200
+    assert r.headers["content-type"].startswith("text/csv")
+    assert "attachment" in r.headers["content-disposition"]
+    rows = parse_upload(r.content)
+    assert len(rows) == 2
+    assert {"name", "state", "zip_code", "street_address", "city", "renewal_date"} <= set(rows[0])
+    scored = client.post("/score-batch?format=csv",
+                         files={"file": ("book-template.csv", r.content, "text/csv")})
+    assert scored.status_code == 200, scored.text
+
+
 def test_score_exact(client, world):
     e = world["estabs"][0]
     r = client.post("/score", json={"name": e["establishment_name"], "state": e["state"],

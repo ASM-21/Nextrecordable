@@ -69,7 +69,7 @@ What survived: the binary model's edge holds inside every size band, for establi
 - `VALIDATION.md`: the evidence a buyer's analyst asks for (ranking a book, calibration, rate level, the checks that tried to break it).
 - `sample-report.pdf`: the injury risk report on a fictional establishment, to show the layout.
 
-What a broker works from, through the API (batch endpoints need a tier with batch uploads):
+What a broker works from, through the API or the upload page at `/book`, which runs the three book endpoints from a browser with an API key and offers a template CSV (batch endpoints need a tier with batch uploads):
 
 - **Book of business.** `/score-batch?format=csv` returns the book ranked by expected rate, led by lines saying what data it rests on. `/book-report-pdf` summarizes it: where next year's expected cases concentrate, which accounts to visit first, whose rate is rising, who was inspected. Add a `renewal_date` column (x-date or expiration date also works) and the summary lists the accounts renewing in the next 120 days, soonest first; a past date rolls forward to the next year.
 - **Renewal prep.** `/renewal-pdf` turns one account's record into an agenda: the number and why, how it compares with same-size peers, its SST position, and topics to raise, each citing the filing it rests on and ending in a question for the insured (Pennsylvania accounts also get the state's certified safety committee discount). No topic predicts an inspection or a loss.
