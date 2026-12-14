@@ -144,20 +144,10 @@ def renewal_prep(risk: dict[str, Any], sst_report: dict[str, Any] | None, *, new
     }
 
 
-def render_pdf(prep: dict[str, Any], *, compress: bool = True) -> bytes:
-    """Two-page renewal sheet: the number, why, how it compares, what to ask."""
-    import io
-
+def _styles() -> dict[str, Any]:
     from reportlab.lib import colors
-    from reportlab.lib.pagesizes import letter
     from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
-    from reportlab.lib.units import inch
-    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
-    def esc(t: Any) -> str:
-        return str(t).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-
-    r = prep["risk"]
     ss = getSampleStyleSheet()
     body = ParagraphStyle("b", parent=ss["BodyText"], fontSize=9.5, leading=13)
     small = ParagraphStyle("s", parent=body, fontSize=7.8, leading=9.6, textColor=colors.HexColor("#444444"))
@@ -168,6 +158,21 @@ def render_pdf(prep: dict[str, Any], *, compress: bool = True) -> bytes:
                           spaceBefore=6, spaceAfter=10)
     q = ParagraphStyle("q", parent=body, leftIndent=12, textColor=colors.HexColor("#1d3d8f"))
 
+    return {"body": body, "small": small, "h1": h1, "h2": h2, "warn": warn, "q": q}
+
+
+def _esc(t: Any) -> str:
+    return str(t).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def _sheet(prep: dict[str, Any], st: dict[str, Any]) -> tuple[list[Any], list[str]]:
+    """One account's renewal sheet as reportlab flowables, and the warnings it leads with."""
+    from reportlab.lib import colors
+    from reportlab.platypus import Paragraph, Spacer, Table, TableStyle
+
+    esc = _esc
+    body, small, h1, h2, warn, q = (st[k] for k in ("body", "small", "h1", "h2", "warn", "q"))
+    r = prep["risk"]
     warnings = [w for w in (r.get("data_notice"), r.get("stale_notice"), r.get("filing_note")) if w]
     story: list[Any] = [Paragraph("Renewal preparation", h1)]
     story += [Paragraph(esc(w), warn) for w in warnings]
@@ -231,7 +236,16 @@ def render_pdf(prep: dict[str, Any], *, compress: bool = True) -> bytes:
                                "Labor data; not affiliated with, endorsed by, or produced on behalf of OSHA or the U.S. "
                                "Department of Labor. Not legal advice. Do not republish scores about named "
                                "establishments without legal review.", small))
-    footer_text = " ".join(warnings)[:150]
+    return story, warnings
+
+
+def _build(story: list[Any], *, footer_text: str, title: str, compress: bool) -> bytes:
+    import io
+
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import letter
+    from reportlab.lib.units import inch
+    from reportlab.platypus import SimpleDocTemplate
 
     def footer(canvas, doc):
         canvas.saveState()
@@ -244,6 +258,56 @@ def render_pdf(prep: dict[str, Any], *, compress: bool = True) -> bytes:
 
     buf = io.BytesIO()
     SimpleDocTemplate(buf, pagesize=letter, leftMargin=0.75 * inch, rightMargin=0.75 * inch, topMargin=0.7 * inch,
-                      bottomMargin=0.8 * inch, title="Renewal preparation", author="nextrecordable",
+                      bottomMargin=0.8 * inch, title=title, author="nextrecordable",
                       pageCompression=1 if compress else 0).build(story, onFirstPage=footer, onLaterPages=footer)
     return buf.getvalue()
+
+
+def render_pdf(prep: dict[str, Any], *, compress: bool = True) -> bytes:
+    """Two-page renewal sheet: the number, why, how it compares, what to ask."""
+    story, warnings = _sheet(prep, _styles())
+    return _build(story, footer_text=" ".join(warnings)[:150], title="Renewal preparation", compress=compress)
+
+
+def render_book_pdf(sheets: list[tuple[dict[str, Any], dict[str, Any]]], *, window_days: int,
+                    warnings: list[str], n_with_date: int, n_skipped: int = 0, compress: bool = True) -> bytes:
+    """Renewal sheets for every account renewing inside the window, one per page group, after a contents page.
+
+    `sheets` pairs a book row (name, renewal_date, days_to_renewal, expected_cases_next) with its renewal prep.
+    """
+    from reportlab.lib import colors
+    from reportlab.lib.units import inch
+    from reportlab.platypus import PageBreak, Paragraph, Table, TableStyle
+
+    st = _styles()
+    story: list[Any] = [Paragraph("Renewal preparation: accounts renewing soon", st["h1"])]
+    story += [Paragraph(_esc(w), st["warn"]) for w in warnings]
+    if not sheets:
+        story.append(Paragraph(
+            f"None of the {n_with_date:,} matched accounts with a renewal date renews in the next {window_days} days. "
+            "Add a renewal_date column (x-date or expiration date also work) or widen the window.", st["body"]))
+    else:
+        story.append(Paragraph(
+            f"{len(sheets):,} of the {n_with_date:,} matched accounts with a renewal date renew in the next "
+            f"{window_days} days. Soonest first; each account's sheet follows on its own page.", st["body"]))
+        rows = [["", "Account", "Renews", "Days", "Expected cases", "Topics"]]
+        for i, (row, prep) in enumerate(sheets, start=1):
+            rows.append([str(i), Paragraph(_esc(row.get("establishment_name") or row.get("input_name") or ""),
+                                           st["small"]),
+                         _esc(row.get("renewal_date") or ""), _r(row.get("days_to_renewal"), 0),
+                         _r(row.get("expected_cases_next")), str(len(prep.get("topics") or []))])
+        t = Table(rows, colWidths=[0.3 * inch, 3.0 * inch, 0.9 * inch, 0.5 * inch, 1.0 * inch, 0.6 * inch],
+                  hAlign="LEFT", repeatRows=1)
+        t.setStyle(TableStyle([("FONTSIZE", (0, 0), (-1, -1), 8.5), ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+                               ("LINEBELOW", (0, 0), (-1, 0), 0.6, colors.black), ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                               ("ALIGN", (2, 0), (-1, -1), "RIGHT")]))
+        story.append(t)
+    if n_skipped:
+        story.append(Paragraph(
+            f"{n_skipped:,} more account{'s' if n_skipped != 1 else ''} renew inside the window but are past the "
+            f"{len(sheets):,}-sheet limit for one file; upload them separately or narrow the window.", st["small"]))
+    for _, prep in sheets:
+        story.append(PageBreak())
+        story += _sheet(prep, st)[0]
+    return _build(story, footer_text=" ".join(warnings)[:150], title="Renewal preparation: renewing soon",
+                  compress=compress)

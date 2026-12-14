@@ -138,6 +138,12 @@ def next_renewal(d: date, today: date) -> date:
     return d
 
 
+def renewing_within(results: list[dict[str, Any]], days: int) -> list[dict[str, Any]]:
+    """Accounts whose next renewal is within `days`, soonest first, then most expected cases."""
+    soon = (r for r in results if (d := _num(r.get("days_to_renewal"))) is not None and d <= days)
+    return sorted(soon, key=lambda r: (_num(r["days_to_renewal"]), -(_num(r.get("expected_cases_next")) or 0.0)))
+
+
 def attach_renewals(results: list[dict[str, Any]], unmatched: list[dict[str, Any]], rows: list[dict[str, str]],
                     *, today: date | None = None) -> int:
     """Copy each uploaded row's renewal date onto its scored (or unmatched) row.
@@ -203,8 +209,7 @@ def summarize(results: list[dict[str, Any]], unmatched: list[dict[str, Any]], *,
                        key=lambda r: -(_num(r.get("enf_initial_penalty_2y")) or 0))
     stale = [r for r in results if filing_note(r.get("latest_year"), newest_year)]
     dated = [r for r in results if _num(r.get("days_to_renewal")) is not None]
-    soon = sorted((r for r in dated if _num(r["days_to_renewal"]) <= RENEWAL_WINDOW_DAYS),
-                  key=lambda r: (_num(r["days_to_renewal"]), -(_num(r.get("expected_cases_next")) or 0.0)))
+    soon = renewing_within(results, RENEWAL_WINDOW_DAYS)
     ambiguous = sum(1 for u in unmatched if u.get("reason") == "ambiguous")
     return {
         "n_input_rows": n_input_rows,
