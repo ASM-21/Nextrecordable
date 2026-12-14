@@ -246,3 +246,19 @@ def test_bad_billing_settings_stop_the_server_at_startup(world, tmp_path):
                    mailer=DryRunMailer(tmp_path / "o"), env=env)
     # Without accounts (local use, tests) billing settings are not read.
     create_app(world["con"], world["result"], env=env)
+
+
+def test_account_shows_the_billing_portal_only_to_stripe_customers(world, tmp_path):
+    portal = "https://billing.stripe.com/p/login/abc"
+    store = AccountStore(tmp_path / "a.sqlite")
+    env = {"NEXTRECORDABLE_STRIPE_WEBHOOK_SECRET": SECRET, "NEXTRECORDABLE_STRIPE_LINK_TIERS": json.dumps(LINKS),
+           "NEXTRECORDABLE_STRIPE_PORTAL_URL": portal}
+    mail = DryRunMailer(tmp_path / "o")
+    client = TestClient(create_app(world["con"], world["result"], accounts=store, mailer=mail, env=env))
+    _, paid = store.create("p@example.com", "pro", stripe_customer="cus_9")
+    _, pilot = store.create("pilot@example.com", "pro")            # issued by hand, no Stripe customer
+    assert client.get("/account", headers={"X-API-Key": paid}).json()["manage_billing_url"] == portal
+    assert "manage_billing_url" not in client.get("/account", headers={"X-API-Key": pilot}).json()
+    billing.handle_event(checkout("evt_portal", "plink_team", email="t@example.com", customer="cus_10"),
+                         store, mail, link_tiers=LINKS, base_url="https://n.example.com", portal_url=portal)
+    assert portal in mail.sent[-1]["body"]

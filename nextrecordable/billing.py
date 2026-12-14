@@ -73,7 +73,7 @@ def verify(payload: bytes, header: str | None, secret: str, *, now: float | None
 
 
 def handle_event(event: dict[str, Any], store: AccountStore, mailer: Mailer, *,
-                 link_tiers: dict[str, str], base_url: str) -> dict[str, Any]:
+                 link_tiers: dict[str, str], base_url: str, portal_url: str | None = None) -> dict[str, Any]:
     """Apply one verified event. Returns what happened (never the key).
 
     If anything fails (the key email above all), the event is forgotten and
@@ -84,14 +84,15 @@ def handle_event(event: dict[str, Any], store: AccountStore, mailer: Mailer, *,
     if store.seen_event(eid, etype):
         return {"status": "duplicate", "type": etype}
     try:
-        return _apply(event, etype, store, mailer, link_tiers=link_tiers, base_url=base_url)
+        return _apply(event, etype, store, mailer, link_tiers=link_tiers, base_url=base_url,
+                      portal_url=portal_url)
     except Exception:
         store.forget_event(eid)
         raise
 
 
 def _apply(event: dict[str, Any], etype: str, store: AccountStore, mailer: Mailer, *,
-           link_tiers: dict[str, str], base_url: str) -> dict[str, Any]:
+           link_tiers: dict[str, str], base_url: str, portal_url: str | None = None) -> dict[str, Any]:
     obj = (event.get("data") or {}).get("object") or {}
     if etype == "checkout.session.completed" and obj.get("payment_status") not in PAID_STATUSES:
         return {"status": "awaiting_payment", "type": etype,
@@ -110,7 +111,7 @@ def _apply(event: dict[str, Any], etype: str, store: AccountStore, mailer: Maile
                     store.set_subscription(a.id, subscription)
             return {"status": "upgraded", "type": etype, "tier": tier, "accounts": [a.id for a in existing]}
         account, key = store.create(email, tier, stripe_customer=customer, stripe_subscription=subscription)
-        subject, body = key_email(load_tiers()[tier]["name"], key, base_url)
+        subject, body = key_email(load_tiers()[tier]["name"], key, base_url, portal_url)
         try:
             mailer.send(email, subject, body)
         except Exception:
