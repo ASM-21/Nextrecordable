@@ -26,7 +26,8 @@ Accounts (when the app is built with an AccountStore, as in production):
   POST /stripe/webhook    creates accounts and emails keys (billing.py)
 Lookups (/score, /sst-exposure) work without a key, limited per client IP per
 day; with a key they count against the tier's monthly quota. /score-batch and
-/sst-exposure-pdf need a key on a tier that includes them.
+/sst-exposure-pdf need a key on a tier that includes them. A book (the rows of an
+upload) counts once a month across /score-batch, /book-report-pdf and /book-renewals-pdf.
 
 Every response carries `data_notice`: null when the loaded files are OSHA's
 own, otherwise a sentence saying they are third-party copies, undeclared or
@@ -115,6 +116,19 @@ class ScoreRequest(BaseModel):
     zip_code: str = Field(..., min_length=3, max_length=12, description="ZIP or ZIP+4")
 
 
+def book_digest(rows: list[dict[str, str]]) -> str:
+    """The same book in any row order, with any renewal dates: name, state and ZIP of every row."""
+    import hashlib
+
+    def key(r: dict[str, str]) -> str:
+        name = " ".join((r.get("name") or "").split()).lower()
+        st, z = (r.get("state") or "").strip(), (r.get("zip_code") or "").strip()
+        return f"{name}\t{state_code(st) or st.upper()}\t{zip5(z) or z}"
+
+    keys = sorted(key(r) for r in rows)
+    return hashlib.sha256("\n".join(keys).encode()).hexdigest()
+
+
 def parse_upload(data: bytes) -> list[dict[str, str]]:
     """Parse a CSV upload into row dicts keyed by canonical column names."""
     try:
@@ -198,7 +212,8 @@ def create_app(
         return client_address(request.client.host if request.client else None,
                               request.headers.get("x-forwarded-for", ""), trusted_proxies)
 
-    def authorize(request: Request, key: str | None, *, units: int = 1, need: str | None = None) -> Account | None:
+    def authorize(request: Request, key: str | None, *, units: int = 1, need: str | None = None,
+                  book_rows: list[dict[str, str]] | None = None) -> Account | None:
         """Check the key and quota for a request. Returns the account, or None when anonymous."""
         if accounts is None:
             return None
@@ -224,7 +239,10 @@ def create_app(
         if need == "PDF reports" and not limits.get("pdf_reports"):
             raise HTTPException(status_code=403, detail=f"The {limits['name']} tier does not include PDFs.")
         try:
-            accounts.meter(account, units)
+            if book_rows is not None:
+                accounts.meter_book(account, units, book_digest(book_rows))
+            else:
+                accounts.meter(account, units)
         except QuotaExceeded as exc:
             raise HTTPException(status_code=429, detail=str(exc)) from exc
         return account
@@ -466,7 +484,7 @@ def create_app(
         rows = parse_upload(read_csv_upload(file))
         if not rows:
             raise HTTPException(status_code=400, detail="CSV has no data rows.")
-        authorize(request, x_api_key, units=len(rows), need="batch uploads")
+        authorize(request, x_api_key, units=len(rows), need="batch uploads", book_rows=rows)
         results, unmatched, counts = score_book(rows)
         fresh, warnings, stamp = book_context()
         newest = fresh["newest_filing_year"]
@@ -500,7 +518,7 @@ def create_app(
         rows = parse_upload(read_csv_upload(file))
         if not rows:
             raise HTTPException(status_code=400, detail="CSV has no data rows.")
-        account = authorize(request, x_api_key, units=len(rows), need="batch uploads")
+        account = authorize(request, x_api_key, units=len(rows), need="batch uploads", book_rows=rows)
         if account is not None and not account.limits.get("pdf_reports"):
             raise HTTPException(status_code=403, detail=f"The {account.limits['name']} tier does not include PDFs.")
         results, unmatched, _ = score_book(rows)
@@ -522,7 +540,7 @@ def create_app(
         if not any("renewal_date" in row for row in rows):
             raise HTTPException(status_code=400, detail=(
                 "Renewal sheets need a renewal_date column (x-date or expiration date also work)."))
-        account = authorize(request, x_api_key, units=len(rows), need="batch uploads")
+        account = authorize(request, x_api_key, units=len(rows), need="batch uploads", book_rows=rows)
         if account is not None and not account.limits.get("pdf_reports"):
             raise HTTPException(status_code=403, detail=f"The {account.limits['name']} tier does not include PDFs.")
         results, _, _ = score_book(rows)

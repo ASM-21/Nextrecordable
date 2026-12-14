@@ -57,6 +57,32 @@ def test_quota_is_monthly_and_all_or_nothing(tmp_path):
     assert store.meter(acct, 100, dec) == 100
 
 
+def test_a_book_is_counted_once_a_month(tmp_path):
+    store = AccountStore(tmp_path / "a.sqlite")
+    acct, _ = store.create("a@example.com", "pro")
+    nov, dec = datetime(2026, 11, 30, tzinfo=UTC), datetime(2026, 12, 1, tzinfo=UTC)
+    assert store.meter_book(acct, 800, "book-a", nov) is True
+    assert store.meter_book(acct, 800, "book-a", nov) is False      # the summary PDF after the spreadsheet
+    assert store.usage(acct.id, nov) == 800
+    with pytest.raises(QuotaExceeded):
+        store.meter_book(acct, 1500, "book-b", nov)
+    assert store.usage(acct.id, nov) == 800                          # refused: nothing counted, nothing recorded
+    assert store.meter_book(acct, 1000, "book-b", nov) is True
+    assert store.meter_book(acct, 800, "book-a", dec) is True       # a new month counts it again
+    assert store.usage(acct.id, dec) == 800
+
+
+def test_book_digest_ignores_order_spacing_and_renewal_dates():
+    from nextrecordable.api import book_digest
+
+    a = [{"name": "Acme  Forge", "state": "il", "zip_code": "60601", "renewal_date": "2027-01-01"},
+         {"name": "Beta Co", "state": "CT", "zip_code": "6511"}]
+    b = [{"name": "beta co", "state": "CT", "zip_code": "06511"},
+         {"name": "Acme Forge", "state": "IL", "zip_code": "60601-1234", "renewal_date": "2027-06-01"}]
+    assert book_digest(a) == book_digest(b)
+    assert book_digest(a) != book_digest(a[:1])
+
+
 def test_signature_verification(tmp_path):
     body = json.dumps({"id": "evt_1", "type": "ping"}).encode()
     assert billing.verify(body, billing.sign(body, SECRET), SECRET)["id"] == "evt_1"

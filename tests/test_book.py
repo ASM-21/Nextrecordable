@@ -105,6 +105,11 @@ def test_book_pdf_needs_a_batch_tier_with_pdfs(world, tmp_path):
     _, pro_key = store.create("p@example.com", "pro")
     assert c.post("/book-report-pdf", files=_book(world, 3, ()), headers={"X-API-Key": pro_key}).status_code == 200
     assert c.get("/account", headers={"X-API-Key": pro_key}).json()["lookups_this_month"] == 3
+    # The same book again, as a spreadsheet, is the same piece of work: not counted twice this month.
+    assert c.post("/score-batch?format=csv", files=_book(world, 3, ()), headers={"X-API-Key": pro_key}).status_code == 200
+    assert c.get("/account", headers={"X-API-Key": pro_key}).json()["lookups_this_month"] == 3
+    assert c.post("/score-batch", files=_book(world, 4, ()), headers={"X-API-Key": pro_key}).status_code == 200
+    assert c.get("/account", headers={"X-API-Key": pro_key}).json()["lookups_this_month"] == 7
 
 
 def test_read_export_rejects_a_plain_book():

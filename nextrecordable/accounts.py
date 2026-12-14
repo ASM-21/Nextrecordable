@@ -78,6 +78,9 @@ class AccountStore:
                 CREATE TABLE IF NOT EXISTS usage (
                     account_id INTEGER NOT NULL, period TEXT NOT NULL, lookups INTEGER NOT NULL DEFAULT 0,
                     PRIMARY KEY (account_id, period));
+                CREATE TABLE IF NOT EXISTS book_charges (
+                    account_id INTEGER NOT NULL, period TEXT NOT NULL, digest TEXT NOT NULL, rows INTEGER NOT NULL,
+                    PRIMARY KEY (account_id, period, digest));
                 CREATE TABLE IF NOT EXISTS stripe_events (id TEXT PRIMARY KEY, type TEXT, received_at TEXT);
                 CREATE TABLE IF NOT EXISTS recovery_tokens (
                     token_hash TEXT PRIMARY KEY, account_id INTEGER NOT NULL, expires_at TEXT NOT NULL,
@@ -187,21 +190,39 @@ class AccountStore:
         r = self._row("SELECT lookups FROM usage WHERE account_id = ? AND period = ?", (account_id, period(when)))
         return int(r[0]) if r else 0
 
+    def _meter_locked(self, account: Account, n: int, p: str) -> int:
+        limit = account.limits.get("monthly_lookups")
+        used = self._db.execute("SELECT lookups FROM usage WHERE account_id = ? AND period = ?",
+                                (account.id, p)).fetchone()
+        used = int(used[0]) if used else 0
+        if limit is not None and used + n > limit:
+            raise QuotaExceeded(f"{used:,} of {limit:,} lookups used this month; this request needs {n:,}.")
+        self._db.execute(
+            "INSERT INTO usage (account_id, period, lookups) VALUES (?, ?, ?) "
+            "ON CONFLICT (account_id, period) DO UPDATE SET lookups = lookups + excluded.lookups",
+            (account.id, p, n))
+        return used + n
+
     def meter(self, account: Account, n: int = 1, when: datetime | None = None) -> int:
         """Count `n` lookups against this month's quota. Raises QuotaExceeded, counting nothing."""
-        limit = account.limits.get("monthly_lookups")
+        with self._lock:
+            return self._meter_locked(account, n, period(when))
+
+    def meter_book(self, account: Account, n: int, digest: str, when: datetime | None = None) -> bool:
+        """Count a book's `n` rows once a month: True if counted now, False if this book was already counted.
+
+        The ranked spreadsheet, summary PDF and renewal sheets of one book are one piece of work, so the
+        second and later downloads from the same rows in the same month are free. Raises QuotaExceeded,
+        counting nothing.
+        """
         p = period(when)
         with self._lock:
-            used = self._db.execute("SELECT lookups FROM usage WHERE account_id = ? AND period = ?",
-                                    (account.id, p)).fetchone()
-            used = int(used[0]) if used else 0
-            if limit is not None and used + n > limit:
-                raise QuotaExceeded(f"{used:,} of {limit:,} lookups used this month; this request needs {n:,}.")
-            self._db.execute(
-                "INSERT INTO usage (account_id, period, lookups) VALUES (?, ?, ?) "
-                "ON CONFLICT (account_id, period) DO UPDATE SET lookups = lookups + excluded.lookups",
-                (account.id, p, n))
-        return used + n
+            if self._db.execute("SELECT 1 FROM book_charges WHERE account_id = ? AND period = ? AND digest = ?",
+                                (account.id, p, digest)).fetchone():
+                return False
+            self._meter_locked(account, n, p)
+            self._db.execute("INSERT INTO book_charges VALUES (?, ?, ?, ?)", (account.id, p, digest, n))
+        return True
 
     def seen_event(self, event_id: str, event_type: str) -> bool:
         """Record a Stripe event id; True if it was already processed (webhooks retry)."""
