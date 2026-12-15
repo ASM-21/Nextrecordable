@@ -13,7 +13,7 @@ from __future__ import annotations
 from typing import Any
 
 from . import sst
-from .report import _clean
+from .report import _clean, percentile_label
 
 RISE_FACTOR = 1.25
 HOURS_SHIFT = 0.25
@@ -188,7 +188,7 @@ def _sheet(prep: dict[str, Any], st: dict[str, Any]) -> tuple[list[Any], list[st
         pct = r.get("peer_pctile")
         story.append(Paragraph(
             f"<b>{_r(r.get('expected_tcr_next'))}</b> expected recordable cases per 100 full-time workers in "
-            f"{esc(r.get('forecast_year'))}" + (f". {esc(band)}: {round(100 * pct)}th percentile in "
+            f"{esc(r.get('forecast_year'))}" + (f". {esc(band)}: {percentile_label(pct)} percentile in "
                                                   f"{esc(r.get('peer_group'))}." if pct is not None else "."), body))
 
         story.append(Paragraph("Topics for the renewal conversation", h2))

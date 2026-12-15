@@ -38,6 +38,18 @@ STANDARD_CAVEATS: list[str] = [
 ]
 
 
+def ordinal(n: int) -> str:
+    """1st, 2nd, 3rd, 4th, 11th, 12th, 13th, 21st, 22nd, 101st."""
+    n = int(n)
+    suffix = "th" if 10 <= n % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
+    return f"{n}{suffix}"
+
+
+def percentile_label(pct: float) -> str:
+    """A 0-1 peer percentile as the ordinal a reader expects ("21st"), clamped to 1st-99th."""
+    return ordinal(min(99, max(1, round(100 * pct))))
+
+
 def _clean(value: Any) -> Any:
     """JSON-safe scalar: numpy -> Python, NaN/inf -> None."""
     if value is None:
@@ -317,7 +329,7 @@ def render_pdf(report: dict[str, Any], *, compress: bool = True) -> bytes:
         pct = report.get("peer_pctile")
         if pct is not None:
             story.append(Paragraph(f"{esc((report.get('risk_band') or '').capitalize())}: "
-                                   f"{round(100 * pct)}th percentile among {num(report.get('peer_count'), 0)} "
+                                   f"{percentile_label(pct)} percentile among {num(report.get('peer_count'), 0)} "
                                    f"establishments in {esc(report.get('peer_group'))}.", body))
         cur = report.get("current_year_metrics") or {}
         enf = report.get("enforcement")

@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Any
 
 from .models.baseline import RISK_BANDS
+from .report import percentile_label
 
 INTERNAL_HEADER = (
     "INTERNAL. These files name real establishments, from OSHA's public injury data. Show them in a meeting; "
@@ -128,7 +129,7 @@ def write_pack(con, result, keys: list[str], out_dir: Path, *, panel_table: str 
         lines.append(
             f"| {rep.get('establishment_name')} | {rep.get('city') or ''} | {rep.get('naics_code') or ''} | "
             f"{rep.get('latest_year')} | {'n/a' if rate is None else f'{rate:.1f}'} | "
-            f"{'n/a' if pct is None else f'{round(100 * pct)}th'} | {rep.get('risk_band') or ''} | "
+            f"{'n/a' if pct is None else percentile_label(pct)} | {rep.get('risk_band') or ''} | "
             f"`{stem}-risk.pdf`, `{stem}-sst.pdf` |")
     lines += ["", "Expected rate: recordable cases per 100 full-time workers next year. Peer percentile: position of "
               "that rate within the establishment's NAICS group. Read the caveats on each report before relying on it.",
@@ -257,7 +258,10 @@ def book_index_lines(book_out: dict[str, Any]) -> list[str]:
              f"- `{f['csv']}`: the ranked spreadsheet.",
              f"- `{f['pdf']}` (and `{f['json']}`): the book summary."]
     if share is not None:
-        lines.append(f"- The ten accounts with the most expected cases carry {round(100 * share)}% of the book's "
-                     "expected cases.")
+        n_top = s.get("top10_accounts")
+        who = (f"The {n_top} account{'s' if n_top != 1 else ''} with the most expected cases (the top 10%)"
+               if n_top else "The top 10% of accounts by expected cases")
+        verb = "carries" if n_top == 1 else "carry"
+        lines.append(f"- {who} {verb} {round(100 * share)}% of the book's expected cases.")
     lines += [f"- `{name}`: renewal sheet." for name in f["renewal"]]
     return [*lines, ""]
