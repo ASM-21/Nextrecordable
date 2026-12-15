@@ -113,6 +113,23 @@ def test_check_config_command(tmp_path):
     assert typer
 
 
+def test_check_config_strict_fails_on_test_mode(tmp_path):
+    """--strict is the live-mode gate: the example file's test values must fail it, a live setup passes."""
+    from typer.testing import CliRunner
+
+    from nextrecordable.cli import app
+
+    live = tmp_path / "live.env"
+    live.write_text("\n".join(f"{k}={v}" for k, v in LIVE.items()))
+    runner = CliRunner()
+    lenient = runner.invoke(app, ["check-config", "--env-file", str(EXAMPLE)])
+    assert lenient.exit_code == 0 and "warning(s)" in lenient.output
+    strict = runner.invoke(app, ["check-config", "--env-file", str(EXAMPLE), "--strict"])
+    assert strict.exit_code == 1 and "not ready for real customers" in strict.output
+    ok = runner.invoke(app, ["check-config", "--env-file", str(live), "--strict"])
+    assert ok.exit_code == 0 and "Settings OK" in ok.output
+
+
 @pytest.mark.parametrize("value, kind, message", [
     ("http://billing.stripe.com/p/login/abc", "error", "not an https"),
     ("https://example.com/portal", "warning", "billing.stripe.com"),

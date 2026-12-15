@@ -13,7 +13,7 @@ Steps marked **$** cost money or change something public, and none have been don
 5. **Copy code and data.** `git clone` the repo on the host, then copy `data/nextrecordable.duckdb` and `data/model/` from the machine that built them into `data/` beside the code (rsync over SSH; the database never goes through git).
 6. **$ DNS.** Add an A record (and AAAA if the host has IPv6) for the chosen name pointing at the host. Wait for it to resolve before step 8, or Caddy's certificate request fails and retries.
 7. **Configure.** `cp deploy/env.example deploy/.env` on the host and fill it in. Leave `NEXTRECORDABLE_MAIL_PROVIDER=dryrun` and the Stripe test values for now.
-   After every change to `.env`, run `docker compose run --rm app nextrecordable check-config` from `deploy/`. Errors (a malformed link map, smtp without a host, Payment Links without a webhook secret) stop the server from starting, so a typo shows up now and not as a paying broker with no key. Warnings list what is still in test mode (dry-run mail, test Payment Links, placeholders); clear them all before step 11.
+   After every change to `.env`, run `docker compose run --rm app nextrecordable check-config` from `deploy/`. Errors (a malformed link map, smtp without a host, Payment Links without a webhook secret) stop the server from starting, so a typo shows up now and not as a paying broker with no key. Warnings list what is still in test mode (dry-run mail, test Payment Links, placeholders); clear them all before step 11. `check-config --strict` exits 1 while any warning remains, so it is the gate for step 11.
 8. **Start.**
 
 ```bash
@@ -24,12 +24,14 @@ Then check `https://<domain>/health` (should show `"status": "ok"`), `/pricing` 
 
 9. **Stripe in test mode.** Create Payment Links for Pro and Team (recurring monthly). Put each link URL in `NEXTRECORDABLE_PAYMENT_LINK_PRO` / `_TEAM`, and map each link id (`plink_...`) to its tier in `NEXTRECORDABLE_STRIPE_LINK_TIERS`. Add a webhook endpoint `https://<domain>/stripe/webhook` for `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed` and `customer.subscription.deleted` (the two async events matter if bank debit is turned on: the key goes out when the money clears, not at checkout), and put its signing secret in `NEXTRECORDABLE_STRIPE_WEBHOOK_SECRET`. Turn on the customer portal (Stripe: Settings > Billing > Customer portal; allow cancelling and updating the card, cancel at period end) and put its login link in `NEXTRECORDABLE_STRIPE_PORTAL_URL`: paying customers then see it in `/account`, their key email and the refunds page, and can cancel or change cards without emailing you. Restart with `docker compose up -d`. Buy Pro with a Stripe test card and confirm a key email appears in `data/outbox/`, then that the key works on `/sst-exposure-pdf`.
 10. **$ Email provider.** Pick one with SMTP (Postmark, SES, Resend, Mailgun), verify the sending domain (more DNS records: SPF, DKIM), fill in the `NEXTRECORDABLE_SMTP_*` values, set `NEXTRECORDABLE_MAIL_PROVIDER=smtp`, restart, and repeat the test purchase to a real inbox.
-11. **$ Stripe live mode.** Recreate the Payment Links and the webhook in live mode, replace the five Stripe values in `.env` (the portal link has a live-mode version too), restart. Make one real purchase and refund it.
+11. **$ Stripe live mode.** Recreate the Payment Links and the webhook in live mode, replace the five Stripe values in `.env` (the portal link has a live-mode version too), run `docker compose run --rm app nextrecordable check-config --strict` until it passes, restart. Make one real purchase and refund it.
 12. **Tell people.** The MRC pitch and the broker channel.
 
 ## Routine operations
 
 **Logs.** `docker compose logs -f app` (requests) and `docker compose logs caddy` (certificates).
+
+**Restart a hung app.** Docker restarts the app if it exits, not if it hangs. `deploy/healthwatch.sh` restarts it when the container's health check reports unhealthy, starts it if it is missing, and logs a warning when the disk passes 85%. Add it to cron every five minutes (`*/5 * * * * /path/to/deploy/healthwatch.sh`) and read what it did with `journalctl -t nextrecordable-healthwatch`. Container logs are capped at 3 x 10 MB per service in `docker-compose.yml`.
 
 **Restart after an `.env` change.** `docker compose up -d` (it recreates only what changed).
 

@@ -1,6 +1,15 @@
 # One small host: the API plus Caddy, which gets and renews a Let's Encrypt
 # certificate for $DOMAIN on its own. Run from this directory:
 #   docker compose --env-file .env up -d
+
+# Docker keeps container logs forever by default; on a small disk an access log
+# left alone for a year fills it. Each service keeps at most 3 x 10 MB.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   app:
     build: ..
@@ -10,6 +19,7 @@ services:
       - ../data:/app/data
     expose:
       - "8000"
+    logging: *logging
 
   caddy:
     image: caddy:2.8
@@ -26,6 +36,7 @@ services:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
+    logging: *logging
 
 volumes:
   caddy_data:
