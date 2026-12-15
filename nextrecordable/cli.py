@@ -626,11 +626,15 @@ def accounts_backup(
 def check_config(
     env_file: Annotated[Path | None, typer.Option("--env-file", help="Check this file (e.g. deploy/.env) "
                                                    "instead of the current environment")] = None,
+    strict: Annotated[bool, typer.Option("--strict", help="Also exit 1 on any warning: the gate before "
+                                         "taking real money (test-mode links, dry-run mail, placeholders)")]
+    = False,
 ):
     """Check the account, Stripe and mail settings; exit 1 if the server would refuse to start.
 
     Run before a restart: `nextrecordable check-config --env-file deploy/.env`, or inside the
-    container with `docker compose run --rm app nextrecordable check-config`.
+    container with `docker compose run --rm app nextrecordable check-config`. Before switching
+    Stripe to live mode, run it with `--strict`: it passes only when nothing is left in test mode.
     """
     import os
 
@@ -644,6 +648,9 @@ def check_config(
         console.print(f"[yellow]warn[/yellow]   {w}", soft_wrap=True)
     if errors:
         console.print(f"{len(errors)} error(s): the server will not start with these settings.")
+        raise typer.Exit(1)
+    if warnings and strict:
+        console.print(f"{len(warnings)} warning(s) with --strict: not ready for real customers.")
         raise typer.Exit(1)
     console.print("Settings OK." if not warnings else
                   f"No errors, {len(warnings)} warning(s). Fine for testing; fix before real customers.")
