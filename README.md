@@ -10,6 +10,8 @@ For manufacturers it answers a narrower question: **how does OSHA's Site-Specifi
 
 An independent project. Not affiliated with, endorsed by, or produced on behalf of OSHA or the U.S. Department of Labor.
 
+A personal project, built on my own time and separate from my employer. Nothing from my employer, including its information, data or resources, is connected to or used in this project.
+
 ## What you get
 
 For one establishment (lookup page at `/` or `POST /score`) or a whole book of business (`POST /score-batch` with a CSV):
