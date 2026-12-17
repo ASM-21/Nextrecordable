@@ -123,6 +123,34 @@ def test_demo_pack_sample_book_writes_what_an_upload_returns(world, tmp_path):
         assert (tmp_path / name).read_bytes()[:4] == b"%PDF"
     lines = "\n".join(demo.book_index_lines(out))
     assert "book-summary.pdf" in lines and "renewal sheet" in lines
+    n_top = out["summary"]["top10_accounts"]
+    assert "The ten accounts" not in lines
+    assert f"The {n_top} account" in lines and "(the top 10%)" in lines
+
+
+def test_percentile_labels_read_as_ordinals():
+    from nextrecordable.report import ordinal, percentile_label
+
+    assert [ordinal(n) for n in (1, 2, 3, 4, 11, 12, 13, 21, 22, 23, 101, 111)] == [
+        "1st", "2nd", "3rd", "4th", "11th", "12th", "13th", "21st", "22nd", "23rd", "101st", "111th"]
+    assert percentile_label(0.21) == "21st"
+    assert percentile_label(0.0) == "1st" and percentile_label(0.999) == "99th"
+
+
+def test_demo_index_uses_ordinal_percentiles(world, tmp_path):
+    import re
+
+    from nextrecordable import demo
+    from nextrecordable.report import ensure_scores, ordinal
+
+    con, result = world["con"], world["result"]
+    ensure_scores(con, result)
+    keys = [r[0] for r in con.execute("SELECT estab_key FROM estab_scores ORDER BY estab_key LIMIT 25").fetchall()]
+    text = demo.write_pack(con, result, keys, tmp_path).read_text()
+    found = re.findall(r"\| (\d+)(st|nd|rd|th) \|", text)
+    assert found
+    for n, suffix in found:
+        assert ordinal(int(n)) == f"{n}{suffix}"
 
 
 def test_demo_pack_default_folder_is_gitignored():
