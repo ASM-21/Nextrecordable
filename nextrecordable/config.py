@@ -2,9 +2,10 @@
 
 URLs were verified against OSHA's listing page, https://www.osha.gov/itadata
 (formerly /Establishment-Specific-Injury-and-Illness-Data), on 2026-11-25; all
-2016-2024 links were unchanged since 2026-05-15. OSHA occasionally shifts file
-naming conventions. If a download returns 404, re-fetch the listing page and
-update these URLs.
+2016-2024 links were unchanged since 2026-05-15. The 2025 link follows the 2023
+and 2024 naming pattern and has not been checked against the listing page (see
+ITA_SUMMARY_PENDING_YEARS). OSHA occasionally shifts file naming conventions.
+If a download returns 404, re-fetch the listing page and update these URLs.
 """
 
 import os
@@ -33,13 +34,26 @@ ITA_SUMMARY_URLS: dict[int, str] = {
     2022: "https://www.osha.gov/sites/default/files/ITA-data-cy2022.zip",
     2023: "https://www.osha.gov/sites/default/files/ITA_300A_Summary_Data_2023_through_12-31-2024.zip",
     2024: "https://www.osha.gov/sites/default/files/ITA_300A_Summary_Data_2024_through_12-31-2025.zip",
+    # CY 2025 (filed by March 2, 2026). The name follows the 2023 and 2024
+    # pattern and is NOT confirmed: OSHA had not posted the full-year file when
+    # this was written. Confirm it on first download (DATA-GAPS.md).
+    2025: "https://www.osha.gov/sites/default/files/ITA_300A_Summary_Data_2025_through_12-31-2026.zip",
 }
-# Left out on purpose: 2025 is published (as of 2026-11-25) only as an early
-# snapshot, a bare CSV "through 08-31-2026" at
+
+# Years whose file may not be posted yet. A default `refresh-official`,
+# `download summary` or `run-all` skips such a year with a warning when its URL
+# answers 404 or 410, instead of stopping, so the official run keeps working
+# until OSHA posts the file. Named explicitly (--year 2025), a missing file
+# still stops the run. Drop a year from this set once its URL is confirmed.
+ITA_SUMMARY_PENDING_YEARS: frozenset[int] = frozenset({2025})
+
+# Not used, on purpose: OSHA's early CY 2025 snapshot, a bare CSV "through
+# 08-31-2026" at
 # https://www.osha.gov/sites/default/largefiles/ITA_300A_Summary_Data_2025_through_08-31-2026.csv
-# Adding it would make 2025 the outcome year, and late filers in an early
-# snapshot look like non-filers (the problem the old 2023 copy had). The
-# downloader also expects zips. Add it once OSHA posts the through-12-31 file.
+# (listed on 2026-11-25). It would make 2025 the outcome year, and late filers
+# in an early snapshot look like non-filers (the problem the old 2023 copy had).
+# The downloader also expects zips. The 2025 entry above waits for the
+# through-12-31 file instead.
 
 # ---------- ITA Case Detail (Forms 300/301) ----------
 # Coverage: establishments with 100+ employees in designated high-hazard industries.

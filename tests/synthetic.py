@@ -211,3 +211,18 @@ def build_synthetic_dataset(root: Path, *, n_establishments: int = 200, seed: in
         write_year_csv(estabs, year, path, use_legacy_schema=year < 2023, seed=year)
         out[year] = path
     return out
+
+
+CY2025 = 2025  # the first year past the main fixture; kept out of YEARS so existing results stay put
+
+
+def build_cy2025_csv(root: Path, *, n_establishments: int = 200, seed: int = 42) -> Path:
+    """A synthetic CY 2025 file for the same establishments as `build_synthetic_dataset`.
+
+    Current column layout (as in the 2023 and 2024 files), 21/22 size codes and
+    ISO timestamps, so its keys link to the 2024 filings of the main fixture.
+    """
+    estabs = build_establishments(n_establishments, seed=seed)
+    path = Path(root) / f"ita_summary_{CY2025}.csv"
+    write_year_csv(estabs, CY2025, path, use_legacy_schema=False, seed=CY2025)
+    return path

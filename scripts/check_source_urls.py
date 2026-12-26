@@ -8,6 +8,10 @@ A 403 on every URL is different: it means osha.gov refused this machine's
 network (GitHub's runners are refused this way), so nothing can be learned
 about the files. That prints a warning and exits 0 rather than reporting every
 link as stale.
+
+A year in ITA_SUMMARY_PENDING_YEARS (CY 2025, whose address follows the
+earlier pattern but is unconfirmed) that answers 404 or 410 is "not posted
+yet": a warning, not a stale link.
 """
 
 from __future__ import annotations
@@ -16,7 +20,8 @@ import sys
 from collections.abc import Callable
 from typing import Any
 
-from nextrecordable.config import ITA_CASE_DETAIL_URLS, ITA_SUMMARY_URLS
+from nextrecordable.config import ITA_CASE_DETAIL_URLS, ITA_SUMMARY_PENDING_YEARS, ITA_SUMMARY_URLS
+from nextrecordable.download import NOT_POSTED_STATUSES
 from nextrecordable.refresh import check_urls
 
 
@@ -36,6 +41,12 @@ def main(head: Callable[[str], int] | None = None) -> int:
     status = check_urls(urls, head=head)
     for label, s in status.items():
         print(f"{label:18s} {s}  {urls[label]}")
+    pending = {f"summary {y}" for y in ITA_SUMMARY_PENDING_YEARS}
+    not_posted = [k for k in status if k in pending and status[k] in NOT_POSTED_STATUSES]
+    for k in not_posted:
+        print(f"::warning::{k} is not posted yet at its expected address ({status[k]}); "
+              "the address is unconfirmed (DATA-GAPS.md).")
+    status = {k: v for k, v in status.items() if k not in not_posted}
     verdict, failed = classify(status)
     if verdict == "blocked":
         print(
