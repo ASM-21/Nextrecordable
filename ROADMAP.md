@@ -2,7 +2,7 @@
 
 ## Now
 
-- **Official ITA files.** Replace the third-party copies with osha.gov downloads for 2016 to 2024 (`DATA-GAPS.md`), retrain, and update `FINDINGS.md`.
+- **Official ITA files.** Replace the third-party copies with osha.gov downloads for 2016 to 2024, plus 2025 once OSHA posts it (its file name is unconfirmed, `DATA-GAPS.md`), retrain, and update `FINDINGS.md`.
 - **Launch.** `deploy/RUNBOOK.md`, in order: legal read, domain, host, DNS, Stripe test mode, email provider, Stripe live.
 - Measure recall of DOL-to-ITA links (precision is measured: `reports/link_audit.json`), then revisit the `inspection_link_share` gate threshold.
 

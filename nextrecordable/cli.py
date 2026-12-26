@@ -57,8 +57,7 @@ def download_summary(
     force: Annotated[bool, typer.Option("--force")] = False,
 ):
     """ITA Form 300A summary files."""
-    years = year or sorted(config.ITA_SUMMARY_URLS)
-    paths = download_ita_summary(years=years, force=force)
+    paths = download_ita_summary(years=year or None, force=force)  # no --year: a pending year may be skipped
     console.print(f"[green]{len(paths)} files in {config.RAW_DIR / 'ita_summary'}[/green]")
 
 
@@ -162,7 +161,7 @@ def run_all(
     from .sanity import run_gates
 
     if not skip_download:
-        download_ita_summary(years=sorted(config.ITA_SUMMARY_URLS))
+        download_ita_summary()  # every configured year; a pending year not yet posted is skipped
     with _con() as con:
         counts = load_all_summary(con)
         console.print(f"Loaded {sum(counts.values()):,} ITA rows across {len(counts)} years")

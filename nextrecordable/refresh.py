@@ -1,6 +1,6 @@
 """Replace the third-party ITA copies with OSHA's own files and rerun the model.
 
-    nextrecordable refresh-official                # 2016-2024 summary files, then load -> train -> falsify
+    nextrecordable refresh-official                # 2016-2025 summary files, then load -> train -> falsify
     nextrecordable refresh-official --refresh-dol  # also re-download the DOL enforcement files
     nextrecordable refresh-official --no-train     # download, check and declare only
 
@@ -9,6 +9,9 @@ see DATA-GAPS.md). Every step is safe to rerun: finished downloads are kept,
 and nothing in data/ is deleted. What it does, in order:
 
 1. HEAD every configured URL and stop if any is gone, before downloading anything.
+   The one exception: a year in config.ITA_SUMMARY_PENDING_YEARS (CY 2025)
+   whose file is not posted yet (404 or 410) is skipped with a warning on a
+   default run, so the other years still refresh.
 2. Download each year's zip to data/raw/ita_summary/ita_summary_<year>.zip.
 3. Check each zip: it opens, it holds a CSV, and the CSV has the columns the
    pipeline needs. A saved error page (OSHA's CDN sometimes answers 200 with
@@ -51,7 +54,7 @@ import duckdb
 import httpx
 
 from . import config
-from .download import HEADERS, download_file
+from .download import HEADERS, NOT_POSTED_STATUSES, download_file
 from .load import extract_zip, find_csv
 
 # data.dol.gov bulk files (DATA-GAPS.md, "Enforcement files").
@@ -380,6 +383,7 @@ def run(
     processed_dir = Path(processed_dir or config.PROCESSED_DIR)
     reports_dir = Path(reports_dir or config.REPORTS_DIR)
     db_path = Path(db_path or config.DB_PATH)
+    explicit = bool(years)
     years = sorted(years or config.ITA_SUMMARY_URLS)
     unknown = [y for y in years if y not in config.ITA_SUMMARY_URLS]
     if unknown:
@@ -403,7 +407,19 @@ def run(
     status = check_urls(labels, head=head)
     for label, s in status.items():
         log(f"  {label:16s} {s}  {labels[label]}")
-    dead = [k for k, s in status.items() if not (isinstance(s, int) and s < 400)]
+    # A pending year (config.ITA_SUMMARY_PENDING_YEARS) whose file is not posted yet is skipped on a
+    # default run, so the other years still refresh. Named with --year, it stops the run like any other.
+    not_posted = [] if explicit else [
+        y for y in years
+        if y in config.ITA_SUMMARY_PENDING_YEARS and status.get(f"ITA {y}") in NOT_POSTED_STATUSES
+    ]
+    for y in not_posted:
+        log(f"  WARNING: CY {y} is not posted yet at {urls[y]} (HTTP {status[f'ITA {y}']}); skipping it. "
+            "The address is unconfirmed: see DATA-GAPS.md.")
+        del urls[y]
+    years = [y for y in years if y not in not_posted]
+    skipped = {f"ITA {y}" for y in not_posted}
+    dead = [k for k, s in status.items() if k not in skipped and not (isinstance(s, int) and s < 400)]
     if dead:
         raise RefreshError(
             f"Unreachable: {', '.join(dead)}. A 403 on every URL means osha.gov is refusing this network; "
@@ -488,7 +504,7 @@ def run(
         log(f"Done in {minutes:.0f} min. Files are downloaded, checked and declared; rerun without --no-train "
             "to rebuild.")
     return {"status": status, "checked": checked, "comparison": comparison,
-            "moved_copies": [str(p) for p in moved], "sources": sources}
+            "moved_copies": [str(p) for p in moved], "sources": sources, "skipped_not_posted": not_posted}
 
 
 # ------------------------------------------------------------------ publishing the results
