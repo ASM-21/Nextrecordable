@@ -62,7 +62,7 @@ from fastapi import FastAPI, File, Header, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, Response
 from pydantic import BaseModel, Field
 
-from . import billing, book, coverage, provenance, renewal, sst
+from . import billing, book, coverage, provenance, renewal, spreadsheet, sst
 from .accounts import Account, AccountStore, QuotaExceeded, load_tiers
 from .clientip import client_address, parse_trusted_proxies
 from .mailer import Mailer, key_email, mailer_from_env, recovery_email
@@ -428,11 +428,18 @@ def create_app(
                         headers={"Content-Disposition": 'attachment; filename="renewal-prep.pdf"'})
 
     def read_csv_upload(file: UploadFile) -> bytes:
-        if not file.filename or not file.filename.lower().endswith(".csv"):
-            raise HTTPException(status_code=400, detail="File must be a .csv")
+        """The upload as CSV bytes. An Excel workbook (.xlsx) is read from its first sheet."""
+        fname = (file.filename or "").lower()
+        if not fname.endswith((".csv", ".xlsx")):
+            raise HTTPException(status_code=400, detail="File must be a .csv or an Excel .xlsx")
         data = file.file.read(MAX_UPLOAD_BYTES + 1)
         if len(data) > MAX_UPLOAD_BYTES:
             raise HTTPException(status_code=413, detail=f"File too large: the limit is {MAX_UPLOAD_BYTES // 1_048_576} MB.")
+        if fname.endswith(".xlsx") or spreadsheet.is_xlsx(data):
+            try:
+                return spreadsheet.xlsx_to_csv(data, max_rows=MAX_BATCH_ROWS + 1)
+            except spreadsheet.SpreadsheetError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
         return data
 
     def book_context() -> tuple[dict[str, Any], list[str], dict[str, Any]]:
