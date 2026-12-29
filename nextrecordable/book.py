@@ -46,6 +46,7 @@ EXPORT_COLUMNS = (
     "expected_tcr_next", "expected_cases_next", "experience_rated_tcr_next", "p_any_next",
     "peer_pctile", "peer_group", "risk_band",
     "enf_inspections_2y", "enf_citations_2y", "enf_initial_penalty_2y", "filing_note",
+    *coverage.EXPORT_COLUMNS,   # unmatched rows only: did the site have to file at all
     "renewal_date", "days_to_renewal",
 )
 
@@ -247,8 +248,7 @@ def to_csv(results: list[dict[str, Any]], unmatched: list[dict[str, Any]], *, wa
     buf.write("# Ranked by expected recordable case rate next year. Reported cases only; see the caveats in any "
               "PDF report. Do not republish scores about named establishments without legal review.\n")
     buf.write(STAMP_PREFIX + json.dumps(stamp, sort_keys=True) + "\n")
-    w = csv.DictWriter(buf, fieldnames=[*EXPORT_COLUMNS, *coverage.EXPORT_COLUMNS], extrasaction="ignore",
-                       lineterminator="\n")
+    w = csv.DictWriter(buf, fieldnames=list(EXPORT_COLUMNS), extrasaction="ignore", lineterminator="\n")
     w.writeheader()
     for r in results:
         w.writerow({**{k: _clean(r.get(k)) for k in EXPORT_COLUMNS}, "match_status": "matched",
