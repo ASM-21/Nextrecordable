@@ -29,6 +29,7 @@ import math
 from datetime import UTC, date, datetime
 from typing import Any
 
+from . import coverage
 from .models.baseline import RISK_BANDS
 from .report import _clean, _table_exists
 
@@ -246,13 +247,15 @@ def to_csv(results: list[dict[str, Any]], unmatched: list[dict[str, Any]], *, wa
     buf.write("# Ranked by expected recordable case rate next year. Reported cases only; see the caveats in any "
               "PDF report. Do not republish scores about named establishments without legal review.\n")
     buf.write(STAMP_PREFIX + json.dumps(stamp, sort_keys=True) + "\n")
-    w = csv.DictWriter(buf, fieldnames=list(EXPORT_COLUMNS), extrasaction="ignore", lineterminator="\n")
+    w = csv.DictWriter(buf, fieldnames=[*EXPORT_COLUMNS, *coverage.EXPORT_COLUMNS], extrasaction="ignore",
+                       lineterminator="\n")
     w.writeheader()
     for r in results:
         w.writerow({**{k: _clean(r.get(k)) for k in EXPORT_COLUMNS}, "match_status": "matched",
                     "filing_note": filing_note(r.get("latest_year"), newest_year) or ""})
     for u in unmatched:
-        w.writerow({"input_row": u["input_row"], "input_name": u["input_name"], "match_status": u["reason"]})
+        w.writerow({"input_row": u["input_row"], "input_name": u["input_name"], "match_status": u["reason"],
+                    **{k: u.get(k, "") for k in coverage.EXPORT_COLUMNS}})
     return buf.getvalue()
 
 
