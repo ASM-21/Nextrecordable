@@ -74,6 +74,7 @@ What survived: the binary model's edge holds inside every size band, for establi
 What a broker works from, through the API or the upload page at `/book`, which runs the three book endpoints from a browser with an API key and offers a template CSV (batch endpoints need a tier with batch uploads):
 
 - **Book of business.** `/score-batch?format=csv` returns the book ranked by expected rate, led by lines saying what data it rests on. `/book-report-pdf` summarizes it: where next year's expected cases concentrate, which accounts to visit first, whose rate is rising, who was inspected. Add a `renewal_date` column (x-date or expiration date also works) and the summary lists the accounts renewing in the next 120 days, soonest first; a past date rolls forward to the next year. `/book-renewals-pdf` turns the same column into one PDF with a renewal sheet for every account renewing in the next 120 days (`?days=` sets the window), soonest first, up to 25 sheets. Add `employees` and `naics` columns and every unmatched row says whether the site had to file Form 300A at all (`filing_requirement`: not required under 20 employees, not required in a partially exempt industry, required only at 250+, or appears required with no filing found), from 29 CFR 1904.41 and its two appendices (`coverage.py`). It is a screen for the account conversation, not a legal determination.
+- **Does the site have to file at all?** `/filing-check` is a page for the employer (or a producer on the phone with one): employee count, NAICS code, employer type, and two yes-or-no questions give the answer under 29 CFR 1904.41, whether Form 300A is due, whether Forms 300 and 301 are due too (100 or more employees in an Appendix B industry, since the 2023 rule), and the date. It counts each person employed during the year once, as the rule does, so a 15-person shop with turnover can be a 20-employee site; it treats a company that never had more than 10 employees at once as partially exempt; it says that state and local government depend on a State Plan. `POST /filing-check` returns the same answer as JSON and `nextrecordable filing-check --employees 85 --naics 332710` prints it. No key, no lookup, nothing stored. It is a screen, not a legal determination (`filing_check.py`).
 - **Renewal prep.** `/renewal-pdf` turns one account's record into an agenda: the number and why, how it compares with same-size peers, its SST position, and topics to raise, each citing the filing it rests on and ending in a question for the insured (Pennsylvania accounts also get the state's certified safety committee discount). No topic predicts an inspection or a loss.
 - **What changed.** Upload last quarter's export to `/book-changes` to see new filing years, band moves, expected-rate swings of 20% or more and new inspections. Books are never stored, so the export is the memory; its stamp says when nothing in the data could have changed.
 
@@ -146,6 +147,9 @@ curl -X POST localhost:8000/score-batch -H "X-API-Key: $KEY" -F "file=@book_of_b
 curl -X POST "localhost:8000/score-batch?format=csv" -H "X-API-Key: $KEY" -F "file=@book_of_business.csv" -o book-scored.csv
 curl -X POST localhost:8000/book-changes -H "X-API-Key: $KEY" -F "file=@book-scored.csv"
 
+curl -X POST localhost:8000/filing-check -H "Content-Type: application/json" \
+  -d '{"employees": 150, "naics": "332710"}'
+
 curl -X POST localhost:8000/renewal-pdf -H "X-API-Key: $KEY" -H "Content-Type: application/json" \
   -d '{"name": "Acme Forge Inc", "state": "IL", "zip_code": "61602"}' -o renewal-prep.pdf
 
@@ -202,6 +206,8 @@ nextrecordable/
   match.py       fixed-weight record linkage
   models/        binary and rate models, metrics, persistence, scores
   report.py      per-establishment reports, vectorized batch scoring
+  coverage.py    who must file Form 300A (29 CFR 1904.41), for unmatched book rows
+  filing_check.py  the same rule for one site, 300A and 300/301, with the due date
   sanity.py      data gates
   pipeline.py    build, train, reports/METRICS.md
   provenance.py  where the loaded files came from; the notice every output carries

@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Do I have to file my 300A electronically? · nextrecordable</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,300..800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --paper: #f2f4f6;
+    --ink: #14171a;
+    --rule: #9aa4ae;
+    --muted: #5b6570;
+    --field: #ffffff;
+    --mark: #ffd23f;
+    --mark-ink: #14171a;
+    --step: #dde2e7;
+    --focus: #1d5fbf;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --paper: #1f2328;
+      --ink: #e8ebee;
+      --rule: #56606a;
+      --muted: #a3adb7;
+      --field: #262b31;
+      --step: #333a42;
+      --focus: #8ab4ff;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: "Archivo", system-ui, sans-serif;
+    font-variation-settings: "wdth" 100;
+    font-size: 1rem;
+    line-height: 1.5;
+    font-feature-settings: "tnum" 1;
+  }
+  main { max-width: 46rem; margin: 0 auto; padding: 2.5rem 1rem 4rem; }
+  .wide { font-variation-settings: "wdth" 125; }
+  h1 { font-size: 1.5rem; font-weight: 750; letter-spacing: -0.01em; margin: 0 0 0.25rem; }
+  .lede { color: var(--muted); max-width: 36rem; margin: 0 0 2rem; }
+
+  .card { border: 1.5px solid var(--ink); background: var(--field); padding: 1rem 1.1rem; margin: 0 0 1.25rem; }
+  .card h2 { margin: 0 0 0.5rem; }
+  .card label { display: block; font-size: 0.8rem; color: var(--muted); margin: 0 0 0.25rem; }
+  .card input[type=password], .card input[type=file] { width: 100%; font: inherit; color: var(--ink); background: transparent; border: 1px solid var(--rule); padding: 0.45rem 0.5rem; }
+  .card input:focus-visible, .actions button:focus-visible { outline: 3px solid var(--focus); outline-offset: 1px; }
+  .actions { display: grid; gap: 0.6rem; }
+  .actions button { text-align: left; border: 1.5px solid var(--ink); background: var(--ink); color: var(--paper); font: inherit; padding: 0.65rem 0.8rem; cursor: pointer; }
+  .actions button span { display: block; font-size: 0.85rem; opacity: 0.85; font-weight: 400; }
+  .actions button strong { font-weight: 650; }
+  .actions button[disabled] { opacity: 0.55; cursor: progress; }
+  .card input[type=number], .card input[type=text], .card select { width: 100%; font: inherit; color: var(--ink); background: transparent; border: 1px solid var(--rule); padding: 0.45rem 0.5rem; }
+  .card input:focus-visible, .card select:focus-visible, button:focus-visible { outline: 3px solid var(--focus); outline-offset: 1px; }
+  .field { margin: 0 0 0.9rem; }
+  .check label { display: inline; font-size: 0.95rem; color: var(--ink); }
+  button.go { border: 1.5px solid var(--ink); background: var(--ink); color: var(--paper); font: inherit; font-weight: 650; padding: 0.65rem 1rem; cursor: pointer; }
+  #answer h2 { font-size: 1.2rem; margin: 0 0 0.5rem; }
+  #answer .yes { background: var(--mark); color: var(--mark-ink); padding: 0 0.25rem; }
+  #answer ul { padding-left: 1.2rem; }
+  .note { color: var(--muted); font-size: 0.9rem; }
+  code { font-size: 0.9em; }
+  footer { margin-top: 3rem; color: var(--muted); font-size: 0.85rem; }
+  footer a, .note a, .lede a, #answer a { color: var(--ink); }
+</style>
+</head>
+<body>
+<main>
+  <h1 class="wide">Do I have to file my 300A electronically?</h1>
+  <p class="lede">Answer four questions about one site and get the answer under OSHA's electronic submission rule (29 CFR 1904.41): whether Form 300A is due, whether Forms 300 and 301 are due too, and by when. Nothing you type is stored or sent anywhere but this check.</p>
+
+  <form id="check" class="card" novalidate>
+    <div class="field">
+      <label for="employees">How many people worked at this site at any time this calendar year? Count each person once, including part-time, seasonal and temporary workers.</label>
+      <input id="employees" name="employees" type="number" min="0" step="1" inputmode="numeric" placeholder="85">
+    </div>
+    <div class="field">
+      <label for="naics">The site's NAICS code (six digits is best; any edition works). Find it on a tax return, a state unemployment filing or <a href="https://www.census.gov/naics/">census.gov/naics</a>.</label>
+      <input id="naics" name="naics" type="text" maxlength="12" inputmode="numeric" placeholder="332710">
+    </div>
+    <div class="field">
+      <label for="employer">Who is the employer?</label>
+      <select id="employer" name="employer">
+        <option value="private">A private business or nonprofit</option>
+        <option value="state_local">A state or local government</option>
+        <option value="federal">A federal agency</option>
+      </select>
+    </div>
+    <div class="field check">
+      <input id="small" name="small" type="checkbox"> <label for="small">The whole company never had more than 10 employees at one time this year</label>
+    </div>
+    <div class="field check">
+      <input id="notified" name="notified" type="checkbox"> <label for="notified">OSHA sent us a letter asking for this site's records</label>
+    </div>
+    <button class="go" type="submit">Check</button>
+  </form>
+
+  <section id="answer" class="card" aria-live="polite" hidden></section>
+
+  <p class="note">This is a screen built from the regulation and its two appendices, not a legal determination. OSHA's own ITA Coverage Application and the rule decide. Brokers: add <code>employees</code> and <code>naics</code> columns to a <a href="/book">book upload</a> and every unmatched account gets the same answer.</p>
+
+  <footer>
+    <p>An independent project built on public OSHA data. Not affiliated with OSHA or the U.S. Department of Labor. <a href="/">Home</a> · <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a></p>
+  </footer>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+$("check").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const n = $("employees").value.trim();
+  const body = {
+    employees: n === "" ? null : Math.max(0, Math.round(Number(n))),
+    naics: $("naics").value.trim() || null,
+    employer: $("employer").value,
+    company_max_at_once: $("small").checked ? 10 : null,
+    osha_notified: $("notified").checked,
+  };
+  const box = $("answer");
+  box.hidden = false;
+  box.textContent = "Checking.";
+  const r = await fetch("/filing-check", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+  const a = await r.json().catch(() => ({}));
+  if (!r.ok) { box.textContent = (a.detail && (a.detail[0]?.msg || a.detail)) || `Failed (${r.status}).`; return; }
+  const items = (xs) => xs.map((x) => `<li>${esc(x)}</li>`).join("");
+  box.innerHTML =
+    `<h2><span class="${a.must_file ? "yes" : ""}">${esc(a.headline)}</span></h2>` +
+    `<ul>${items(a.reasons)}</ul>` +
+    (a.submit.length ? `<p><strong>What to submit:</strong></p><ul>${items(a.submit)}</ul>` +
+      `<p>Submit through OSHA's <a href="${esc(a.where)}">Injury Tracking Application</a>. A late submission is still accepted.</p>` : "") +
+    `<p class="note">${esc(a.how_to_count)}</p>` +
+    `<p class="note">Rule: ${a.sources.map((s) => `<a href="${esc(s.url)}">${esc(s.what)}</a>`).join(" · ")}</p>`;
+});
+</script>
+</body>
+</html>

@@ -206,3 +206,23 @@ def test_score_pdf_renders_with_notice_and_caveats(world):
     raw = render_pdf(rep, compress=False)
     assert b"SYNTHETIC DATA: test" in raw and b"undercount" in raw and b"no model drivers" in raw
     assert render_pdf({"error": "no_data", "message": "x"}).startswith(b"%PDF")
+
+
+def test_filing_check_page_and_answer(client):
+    """The employer-facing 300A check: a page, a JSON answer, no key, linked from the home page."""
+    page = client.get("/filing-check")
+    assert page.status_code == 200
+    assert "Do I have to file my 300A electronically?" in page.text
+    assert 'fetch("/filing-check"' in page.text
+    assert 'href="/filing-check"' in client.get("/").text
+
+    r = client.post("/filing-check", json={"employees": 150, "naics": "332710"})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["form_300a"] == "required" and body["forms_300_301"] == "required"
+    assert body["rule"] == "29 CFR 1904.41"
+
+    small = client.post("/filing-check", json={"employees": 22, "naics": "332710", "company_max_at_once": 9})
+    assert small.json()["must_file"] is False
+    assert client.post("/filing-check", json={"employees": 50, "employer": "tribal"}).status_code == 422
+    assert client.post("/filing-check", json={"employees": -1}).status_code == 422
