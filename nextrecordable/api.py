@@ -5,6 +5,8 @@ Endpoints
   GET  /book          book upload page: ranked CSV, summary PDF, changes since an export
   GET  /book/template.csv  an example upload with every recognized column
   GET  /health        liveness + model summary
+  GET  /filing-check  "Do I have to file my 300A electronically?" page for employers
+  POST /filing-check  the same answer as JSON (29 CFR 1904.41; no key, no data lookup)
   POST /score         one establishment by name + state + ZIP (+ street)
   POST /score-batch   CSV upload (a broker's book), ranked by expected case rate, with a
                       book summary; ?format=csv returns the ranked spreadsheet
@@ -62,7 +64,7 @@ from fastapi import FastAPI, File, Header, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, Response
 from pydantic import BaseModel, Field
 
-from . import billing, book, coverage, provenance, renewal, spreadsheet, sst
+from . import billing, book, coverage, filing_check, provenance, renewal, spreadsheet, sst
 from .accounts import Account, AccountStore, QuotaExceeded, load_tiers
 from .clientip import client_address, parse_trusted_proxies
 from .mailer import Mailer, key_email, mailer_from_env, recovery_email
@@ -107,6 +109,16 @@ BOOK_TEMPLATE = (
     "Example Fabrication LLC,100 Main St,Springfield,IL,62701,2027-03-01,85,332710\r\n"
     "Sample Logistics Inc,,Columbus,OH,43215,2027-06-15,,\r\n"
 )
+
+
+class FilingCheckRequest(BaseModel):
+    employees: int | None = Field(None, ge=0, le=10_000_000, description=(
+        "People employed at the establishment at any time in the calendar year, each counted once"))
+    naics: str | None = Field(None, max_length=12, description="The establishment's NAICS code")
+    employer: str = Field("private", description="private, state_local or federal")
+    company_max_at_once: int | None = Field(None, ge=0, le=10_000_000, description=(
+        "Most employees the whole company had at one time in the year (matters only at 10 or fewer)"))
+    osha_notified: bool = Field(False, description="OSHA sent a written notice asking for this site's records")
 
 
 class RecoverRequest(BaseModel):
@@ -266,6 +278,20 @@ def create_app(
     def book_template() -> Response:
         return Response(BOOK_TEMPLATE, media_type="text/csv",
                         headers={"Content-Disposition": 'attachment; filename="book-template.csv"'})
+
+    @app.get("/filing-check", response_class=HTMLResponse, include_in_schema=False)
+    def filing_check_page() -> HTMLResponse:
+        return HTMLResponse((Path(__file__).parent / "static" / "filing-check.html").read_text())
+
+    @app.post("/filing-check")
+    def filing_check_answer(req: FilingCheckRequest) -> dict[str, Any]:
+        # Pure rule logic: no lookup, no quota. The book upload uses the same tables (coverage.py).
+        try:
+            return filing_check.check(req.employees, req.naics, employer=req.employer,
+                                      company_max_at_once=req.company_max_at_once,
+                                      osha_notified=req.osha_notified)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     @app.get("/", response_class=HTMLResponse, include_in_schema=False)
     def index() -> HTMLResponse:

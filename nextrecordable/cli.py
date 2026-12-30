@@ -12,6 +12,7 @@
     nextrecordable broker-docs          docs/broker/: one-pager, validation evidence, sample report
     nextrecordable demo-pack --state PA --zip3 180   real-site PDFs for a meeting (gitignored)
     nextrecordable serve
+    nextrecordable filing-check --employees 85 --naics 332710   must this site file Form 300A?
     nextrecordable accounts list | issue EMAIL --tier pro | reissue ID | set-tier ID TIER | deactivate ID
     nextrecordable explore | query "SQL"
 
@@ -413,6 +414,31 @@ def serve(
 
     os.environ.setdefault("NEXTRECORDABLE_DB_PATH", str(STATE["db"]))
     uvicorn.run(f"{__package__}.api:build_app_from_env", host=host, port=port, factory=True, workers=1)
+
+
+@app.command("filing-check")
+def filing_check_cmd(
+    employees: Annotated[int | None, typer.Option(help="People employed at the site at any time this year")] = None,
+    naics: Annotated[str | None, typer.Option(help="The site's NAICS code")] = None,
+    employer: Annotated[str, typer.Option(help="private, state_local or federal")] = "private",
+    company_max: Annotated[int | None, typer.Option(
+        "--company-max", help="Most employees the whole company had at one time")] = None,
+    notified: Annotated[bool, typer.Option("--notified", help="OSHA asked in writing")] = False,
+):
+    """Must this establishment submit Form 300A (and 300/301) to OSHA? 29 CFR 1904.41."""
+    from . import filing_check
+
+    try:
+        a = filing_check.check(employees, naics, employer=employer, company_max_at_once=company_max,
+                               osha_notified=notified)
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    console.print(f"[bold]{a['headline']}[/bold]")
+    for line in a["reasons"]:
+        console.print(f"- {line}")
+    if a["submit"]:
+        console.print("Submit: " + "; ".join(a["submit"]) + f". Where: {a['where']}")
+    console.print(f"[dim]{a['disclaimer']}[/dim]")
 
 
 @app.command()
