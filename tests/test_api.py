@@ -13,6 +13,7 @@ with warnings.catch_warnings():
     from fastapi.testclient import TestClient
 
 from nextrecordable import api as api_module
+from nextrecordable import coverage
 from nextrecordable.api import create_app
 
 
@@ -131,7 +132,9 @@ def test_batch_with_messy_headers_and_excel_zips(client, world):
     body = r.json()
     assert body["summary"]["n_input_rows"] == 61
     assert body["summary"]["n_matched"] == 60
-    assert body["unmatched"] == [{"input_row": 61, "input_name": "Nobody Here Inc", "reason": "unmatched"}]
+    assert body["unmatched"] == [{"input_row": 61, "input_name": "Nobody Here Inc", "reason": "unmatched",
+                                  "filing_requirement": coverage.UNKNOWN,
+                                  "filing_requirement_note": coverage.NOTES[coverage.UNKNOWN]}]
     rates = [x["expected_tcr_next"] for x in body["results"]]
     assert rates == sorted(rates, reverse=True)
 

@@ -62,7 +62,7 @@ from fastapi import FastAPI, File, Header, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, Response
 from pydantic import BaseModel, Field
 
-from . import billing, book, provenance, renewal, sst
+from . import billing, book, coverage, provenance, renewal, spreadsheet, sst
 from .accounts import Account, AccountStore, QuotaExceeded, load_tiers
 from .clientip import client_address, parse_trusted_proxies
 from .mailer import Mailer, key_email, mailer_from_env, recovery_email
@@ -94,13 +94,18 @@ COLUMN_ALIASES: dict[str, str] = {
     "renewal_date": "renewal_date", "renewal": "renewal_date", "x_date": "renewal_date", "xdate": "renewal_date",
     "expiration_date": "renewal_date", "expiration": "renewal_date", "exp_date": "renewal_date",
     "policy_expiration": "renewal_date", "policy_expiration_date": "renewal_date",
+    # Optional: say whether an unmatched site had to file at all (coverage.py).
+    "employees": "account_employees", "employee_count": "account_employees", "headcount": "account_employees",
+    "ees": "account_employees", "number_of_employees": "account_employees", "num_employees": "account_employees",
+    "naics": "account_naics", "naics_code": "account_naics", "naics_2022": "account_naics",
+    "naics_2017": "account_naics",
 }
 REQUIRED_COLUMNS = ("name", "state", "zip_code")
 # Made-up rows that show the layout; replace them with your own accounts.
 BOOK_TEMPLATE = (
-    "name,street_address,city,state,zip_code,renewal_date\r\n"
-    "Example Fabrication LLC,100 Main St,Springfield,IL,62701,2027-03-01\r\n"
-    "Sample Logistics Inc,,Columbus,OH,43215,2027-06-15\r\n"
+    "name,street_address,city,state,zip_code,renewal_date,employees,naics\r\n"
+    "Example Fabrication LLC,100 Main St,Springfield,IL,62701,2027-03-01,85,332710\r\n"
+    "Sample Logistics Inc,,Columbus,OH,43215,2027-06-15,,\r\n"
 )
 
 
@@ -148,7 +153,8 @@ def parse_upload(data: bytes) -> list[dict[str, str]]:
         raise HTTPException(
             status_code=400,
             detail=(f"CSV missing required column(s): {missing}. Required: name, state, "
-                    "zip_code (zip and company also work). Optional: street_address, city, renewal_date."),
+                    "zip_code (zip and company also work). Optional: street_address, city, renewal_date, "
+                    "employees, naics."),
         )
     rows = []
     for i, rec in enumerate(reader, start=1):
@@ -422,11 +428,18 @@ def create_app(
                         headers={"Content-Disposition": 'attachment; filename="renewal-prep.pdf"'})
 
     def read_csv_upload(file: UploadFile) -> bytes:
-        if not file.filename or not file.filename.lower().endswith(".csv"):
-            raise HTTPException(status_code=400, detail="File must be a .csv")
+        """The upload as CSV bytes. An Excel workbook (.xlsx) is read from its first sheet."""
+        fname = (file.filename or "").lower()
+        if not fname.endswith((".csv", ".xlsx")):
+            raise HTTPException(status_code=400, detail="File must be a .csv or an Excel .xlsx")
         data = file.file.read(MAX_UPLOAD_BYTES + 1)
         if len(data) > MAX_UPLOAD_BYTES:
             raise HTTPException(status_code=413, detail=f"File too large: the limit is {MAX_UPLOAD_BYTES // 1_048_576} MB.")
+        if fname.endswith(".xlsx") or spreadsheet.is_xlsx(data):
+            try:
+                return spreadsheet.xlsx_to_csv(data, max_rows=MAX_BATCH_ROWS + 1)
+            except spreadsheet.SpreadsheetError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
         return data
 
     def book_context() -> tuple[dict[str, Any], list[str], dict[str, Any]]:
@@ -469,6 +482,7 @@ def create_app(
         ]
         counts = {k: int(v) for k, v in matches["status"].value_counts().to_dict().items()}
         unreadable = book.attach_renewals(results, unmatched, rows)
+        coverage.annotate(unmatched, rows)
         if unreadable:
             counts["unreadable_renewal_date"] = unreadable
         return results, unmatched, counts
@@ -500,6 +514,7 @@ def create_app(
                 "n_matched": len(results),
                 "n_unmatched": len(unmatched),
                 "status_counts": counts,
+                "filing_requirement_counts": coverage.tally(unmatched),
                 "ranked_by": "expected_tcr_next (size-adjusted expected case rate), then p_any_next",
                 "data_notice": data_notice,
                 "freshness": fresh,

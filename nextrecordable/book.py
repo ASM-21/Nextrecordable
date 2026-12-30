@@ -29,6 +29,7 @@ import math
 from datetime import UTC, date, datetime
 from typing import Any
 
+from . import coverage
 from .models.baseline import RISK_BANDS
 from .report import _clean, _table_exists
 
@@ -45,6 +46,7 @@ EXPORT_COLUMNS = (
     "expected_tcr_next", "expected_cases_next", "experience_rated_tcr_next", "p_any_next",
     "peer_pctile", "peer_group", "risk_band",
     "enf_inspections_2y", "enf_citations_2y", "enf_initial_penalty_2y", "filing_note",
+    *coverage.EXPORT_COLUMNS,   # unmatched rows only: did the site have to file at all
     "renewal_date", "days_to_renewal",
 )
 
@@ -252,7 +254,8 @@ def to_csv(results: list[dict[str, Any]], unmatched: list[dict[str, Any]], *, wa
         w.writerow({**{k: _clean(r.get(k)) for k in EXPORT_COLUMNS}, "match_status": "matched",
                     "filing_note": filing_note(r.get("latest_year"), newest_year) or ""})
     for u in unmatched:
-        w.writerow({"input_row": u["input_row"], "input_name": u["input_name"], "match_status": u["reason"]})
+        w.writerow({"input_row": u["input_row"], "input_name": u["input_name"], "match_status": u["reason"],
+                    **{k: u.get(k, "") for k in coverage.EXPORT_COLUMNS}})
     return buf.getvalue()
 
 
